@@ -391,7 +391,15 @@ def titles(args) -> int:
         grid = [[cells.get(f"{name} / {design}") for design in style.TITLE_DESIGNS] for name in wanted]
         blank = np.zeros_like(next(iter(cells.values()))) if cells else None
         if blank is not None:
-            cv2.imwrite(str(out / label), np.vstack([np.hstack([cell if cell is not None else blank for cell in line]) for line in grid]))
+            named = []
+            for name, line in zip(wanted, grid):
+                named.append([])
+                for design, cell in zip(style.TITLE_DESIGNS, line):
+                    cell = (cell if cell is not None else blank).copy()
+                    cv2.putText(cell, f"{engines.INFO[name]['name']} / {style.TITLE_DESIGNS[design]}", (16, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.62,
+                                (170, 170, 170), 1, cv2.LINE_AA)
+                    named[-1].append(cell)
+            cv2.imwrite(str(out / label), np.vstack([np.hstack(line) for line in named]))
     core.write_json(out / "titles.json", {"engines": wanted, "designs": list(style.TITLE_DESIGNS), "numbers": rows})
     shutil.rmtree(work, ignore_errors=True)
     return finish()

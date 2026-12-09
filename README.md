@@ -7,7 +7,7 @@ A local AI video editor for Sony a6400 footage. You give it a folder of camera c
 ## The five steps in the app
 
 1. **Footage** - point at the folder from the card. Each clip gets a small proxy, a picture score (sharpness, light, shake) and a Whisper transcript. How carefully speech is heard is a choice (quick, careful, most careful, rough, off); the careful settings download a larger model the first time and take longer. Repeated lines keep only the last take. Soft or dark shots are left out and marked.
-2. **Style Lab** - pick a look, move the sliders and see the grade on a frame of your own footage. Save it as your own style, or learn pace and colour from a reference video (a file, or a link through yt-dlp). A learned style is then matched on your own footage: Sunting grades your frames, measures them against the reference, corrects the sliders (exposure, contrast, colour, warmth, split toning, fade, highlight roll-off, vignette) and shows the reference frames above frames of your own footage with the style on, both sets of numbers and a score out of 100. The reference video is deleted after measuring; the numbers and three small frames are kept.
+2. **Style Lab** - pick a look, move the sliders and see the grade on a frame of your own footage. Choose how titles are drawn (**Rise**, **Plate** or **Typed**) and how captions are shown (the whole phrase, or the phrase with the **word being said** in the accent colour); a small sketch shows the design moving. Save it as your own style, or learn pace and colour from a reference video (a file, or a link through yt-dlp). A learned style is then matched on your own footage: Sunting grades your frames, measures them against the reference, corrects the sliders (exposure, contrast, colour, warmth, split toning, fade, highlight roll-off, vignette) and shows the reference frames above frames of your own footage with the style on, both sets of numbers and a score out of 100. The reference video is deleted after measuring; the numbers and three small frames are kept.
 3. **Template** - Day X diary, Week recap, Montage or Talking point. Fill in the day number, title and length.
 4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Each cut plays in place, plain or **with look** (cropped and graded as the export will show it), and has a slider that stops on any single frame of the clip, as the camera's own picture or with the **look** on, with a short piece of the **sound** at each stop; the frame shown can be made the cut's start or end. Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
 5. **Export** - quick preview from the proxies or the final render from the camera files. Titles by the built-in engine, Remotion or HyperFrames. Every render is kept as a version.
@@ -53,11 +53,23 @@ Sony picture profiles: the clip's sidecar file (`C0001M01.XML`) says which gamma
 
 | Engine | Needs | Notes |
 | --- | --- | --- |
-| Built-in | ffmpeg only | Subtitles burned in by ffmpeg. Always available. |
-| Remotion | Node.js, about 500 MB | Words spring in, accent bar. Remotion has its own licence: free for individuals and small teams, larger companies need a paid one. Read it at remotion.dev before commercial use. |
-| HyperFrames | Node.js | HTML and GSAP titles, word mask wipe. Telemetry is switched off. |
+| Built-in | ffmpeg only | Subtitles burned in by ffmpeg. Always available. Draws every design as a plainer version: the plate wipes in, the letters are typed, the word being said changes colour; no rolling number, no cursor, no spring. |
+| Remotion | Node.js, about 500 MB | React compositions with spring motion. Remotion has its own licence: free for individuals and small teams, larger companies need a paid one. Read it at remotion.dev before commercial use. |
+| HyperFrames | Node.js | HTML and GSAP timelines. Telemetry is switched off. |
 
-Both optional engines render a transparent overlay that ffmpeg lays over the cut. They install into `E:\Sunting\engines` on first use.
+Title designs (picked in the Style Lab, saved with the style, drawn by all three engines):
+
+| Design | What it does |
+| --- | --- |
+| Rise | Each word rises out of its own line, an accent bar draws under it. |
+| Plate | The words sit on a block of the accent colour that wipes in from the left; the text is dark or light, whichever reads better on that colour. The sub line is a small tag under it. |
+| Typed | The letters appear one by one, with a blinking cursor. |
+
+On a day card that ends in a number (DAY 12) the number rolls up from the one before it (Rise and Plate, in Remotion and HyperFrames). Captions are either the whole phrase at once or the phrase with the word being said in the accent colour, timed from the speech recognition.
+
+![The three title designs and the word caption, drawn by each engine](tests/ui/titles-sheet.png)
+
+Both optional engines render a transparent overlay that ffmpeg lays over the cut. They install into `E:\Sunting\engines` on first use. An engine installed by an older version draws the new designs on its next render.
 
 ## Behind an office proxy
 
@@ -72,6 +84,8 @@ Both optional engines render a transparent overlay that ffmpeg lays over the cut
 - yt-dlp is for measuring a reference you are allowed to download. Sunting stores numbers and three small frames, never the video.
 - The style match score compares nine numbers (contrast, colour, warmth, brightness, black and white level, warm highlights over cool shadows, corners against the middle, colour apart from the tint). It does not judge taste, framing or music.
 - How close a learned style comes is known only for the best case: a look made with Sunting's own sliders, on the same clips, comes back within a colour difference of 2 to 4 (Delta E; about 2 is just visible; see the field checks). A real reference is other footage graded in another tool and will come back less well. Matching is a starting point for the sliders, not a copy of a grade.
+- The title designs are three I made for this format. They are checked by measuring frames (is the plate there, do the letters arrive in order, does the number roll, does the accent word move) and by me looking at one sheet per engine; no designer has judged them, and they have not been compared side by side with a hand-made motion piece.
+- Word-by-word captions use the times Whisper heard. A caption you reword on the board no longer has those times, so its words are spread over the caption by their length, which is close but not exact.
 - The server listens on 127.0.0.1 only, with a per-run token. It is a single-user tool.
 
 ## Tested on real camera files
@@ -137,9 +151,9 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 47 tests on synthetic clips, a minute or two
+python -m pytest -q                 # 53 tests on synthetic clips, a minute or two
 python -m sunting serve --no-browser --port 8791
-python tests/ui_flow.py             # walks the whole app in Edge, 41 checks
+python tests/ui_flow.py             # walks the whole app in Edge, 42 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks
 ```
 
