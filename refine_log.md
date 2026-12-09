@@ -196,9 +196,22 @@ v5 scores lower than v4 on the absolute scale: 6.73, 6.90 and 7.00 on three runs
 - Not shown by this check: a retake said in other words (the second take is the same sound), a shot spoiled by a camera (the two were made with filters), more than one talk, a card of many days.
 - Footage artifacts of the three runs deleted. The contact sheet downloaded to this PC was deleted after one look.
 
+### Round 8 - a short made-up ending (0.5.3)
+
+- Why: the field run on the released 0.5.2 (48327754701 on main) was green on speech, 10 of 10, and its result was wrong. Reading the saved transcript: the quick setting heard 159 words and ended "used in research, and that's what you can do." The talk goes on "research, or understanding data". Tenth fault.
+- The six made-up words sit in 0.44 s (59.31 to 59.75 s of 60.007 s) with probabilities 0.00, 0.27, 0.07, 0.14, 0.04 and 0.44. 0.5.2 left out only "do." (the last-word rule). The fast-words rule needs seven in a row; six got through. The second attempt of the same run gave the same 159 words.
+- The check had passed with the fault in it. It held the ends of the twelve cuts against a longer cut, but not the ends of its own two whole-talk runs. Whether a made-up word was drawn as a caption was not recorded (the result file kept the first twelve captions only).
+- Fix in the app: `analyze.made_up_ending` leaves out the last words of a recording when there are three or more, every one has a probability under 0.5, they end within 1 s of the end and they are written faster than anyone talks. Two new unit tests on the recorded words (62 in all).
+- Fix in the check: `field.py tail --heard` holds both whole-talk runs against the longer cut; the result file keeps the speech setting and the last captions; the speech job prints its processor.
+- Replay before any run: on the recorded words the new rule leaves out all six. Over the last words of 96 cuts written down by four earlier field runs (48327754701, 48313874199, 48303465489, 48301729856) it removes nothing. The new check finds five not-said words in the saved 0.5.2 quick result and none in the careful one.
+- Runs on the branch: 48335007432 (AMD EPYC 7763) 29 of 29, quick 154 words, careful 153; 48337230899 (Intel Xeon Platinum 8370C) 29 of 29, quick 153 words, careful 154 with "or" left out; the twelve cuts left out seven words, six of them not said.
+- Not shown: the new rule firing on a live run. The six words did not come back on the branch, so both runs were green without the rule doing anything. What Whisper writes at the end changes with the run and the machine. The proof of the rule is the recorded words and the replay.
+- Assumed: three or more unsure words squeezed into the last second are never real talk. On the 96 recorded cut ends that holds. One English talk.
+- Still not caught: a made-up ending Whisper is sure of, one of one or two words more than 0.35 s before the end, one given enough time, made-up words in the middle of a clip.
+
 ## Security
 
-`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree and on the 0.5.1 tree. `secure.py settings`: ok.
+`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree, on the 0.5.1 tree and on the 0.5.3 tree. `secure.py settings`: ok.
 
 ## Ship
 
@@ -224,12 +237,16 @@ After 0.3.1, on 2026-12-09:
 - 0.5.0 shipped: pull request #6 squashed to `16a9a6a`, tag v0.5.0. Tests on both systems, 53 tests: run 48295226490. Phone page: run 48295226376. Release with the Windows and Mac downloads, the APK and `SHA256SUMS.txt`: run 48295271961. Field checks on main: run 48296453898, nine jobs green and Android 8 of 10 for the reason in Round 6; Android again on the same APK: run 48297894398, 10 of 10. Run 48286221505 on the branch is shown as cancelled although every job reported its result: I started another run on the same branch while its last job was closing down, and a second run on a branch cancels the first.
 - 0.5.1: pull request #7 (branch `after-0.5.0`), squashed to `761e786`, tag v0.5.1. Speech and end-of-a-clip checks on the branch: run 48301729856 (25 of 26, the fault described in Round 6) and run 48303465489 (27 of 27); Android on the branch: run 48305231579, 10 of 10. Tests on both systems, 58 tests: run 48309047485. Phone page: run 48309047173. Release with the Windows and Mac downloads, the APK and `SHA256SUMS.txt`: run 48309159563. Its first attempt stopped because no GitHub Mac machine picked up the test job within 15 minutes (GitHub cancelled it, nothing ran); the same job passed when started again. Field checks on main: run 48313874199, all ten jobs green.
 - After 0.5.1: profile README says 58 tests (juw12/juw12 `f8d4972`), catalogue text too (juw12/projects `c3896a0`); their workflows succeeded. `E:\Projects\sunting` is on `761e786`, `doctor` all ok. This file and the README were brought up to the released run by a docs-only pull request (#8); it also takes back a sentence of the 0.5.1 changelog that said the made-up words became captions, which was not recorded.
+- 0.5.1 docs: pull request #8 squashed to `60ebd55` (tests on the pull request: run 48317659305; on main: run 48318839004).
+- 0.5.2: pull request #9 (branch `whole-card`), squashed to `5ff2ad3`, tag v0.5.2. Whole-card check on the branch: runs 48321117930, 48322999635 and 48324191634 (Round 7). Tests on the pull request, 60 tests on both systems: run 48326489115. Tests on main: run 48327608169 (the Mac job was cancelled once for want of a machine and passed when started again). Phone page: run 48327608332. Release: run 48327718357. Field checks on main: run 48327754701. Ten of eleven jobs green over its attempts; the Android job of the first attempt started before the release had finished and tested the 0.5.1 APK, the second attempt tested 0.5.2 (10 of 10). The iPhone job was never taken by a GitHub Mac machine within 15 minutes in three attempts and did not run. The speech job was green with a wrong result (Round 8).
+- 0.5.3: branch `made-up-ending`, speech and end-of-a-clip checks on the branch: runs 48335007432 and 48337230899 (Round 8).
+- Two pull requests from Juwen's MacBook are open and are not part of this run: #10 (0.6.0, the editor in its own window) and #11 (0.7.0, iPhone 15 Pro footage, stacked on #10). They were made from 0.5.2 and will need 0.5.3 merged into them. I did not change, review or merge them.
 
 Not done: no Product Hunt or other launch post, no demo video.
 
 ## Stop
 
-Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 6.88 (mean of three council runs on v5), under the rubric's 9.0, and the queue is not empty; see Handoff. 0.5.1 was not put before the council: it changes no screen, so the score is still the one given to v5.
+Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 6.88 (mean of three council runs on v5), under the rubric's 9.0, and the queue is not empty; see Handoff. 0.5.1, 0.5.2 and 0.5.3 were not put before the council when this line was written, so the score is still the one given to v5.
 
 ## Handoff
 
@@ -241,8 +258,8 @@ Open items, in the order I would do them:
 4. Someone who has not seen the app installs it from the README alone (the judges' top fix for C5).
 5. Style match judged by eye on a real reference. It now uses nine numbers and a round-trip check, but the round trip is the best case (the same clips, the app's own sliders).
 6. A person listens to the sound while scrubbing and looks at the three title designs next to a hand-made piece. Both are in the app and checked by automation; nobody has judged them.
-7. Bring over the work that exists only on Juwen's MacBook Pro (a branch made on 8 Dec from the old private history, never pushed): iPhone 15 Pro footage (HDR tone-down, Apple Log, rotation, variable frame rate, place tags stripped), speech recognition without onnxruntime on an Intel Mac with Python 3.14, Mac title fonts. It has to be rebased onto the public main and looked through for private details first; pushing the branch as it is would put the old private history into the public repo. Until then the public download may not install speech recognition on that Mac.
+7. (Now open as pull requests #10 and #11 from the MacBook, made from 0.5.2; they need 0.5.3 merged in, a look through, and a run on Windows before they go to main. The text below is the item as it stood.) Bring over the work that exists only on Juwen's MacBook Pro (a branch made on 8 Dec from the old private history, never pushed): iPhone 15 Pro footage (HDR tone-down, Apple Log, rotation, variable frame rate, place tags stripped), speech recognition without onnxruntime on an Intel Mac with Python 3.14, Mac title fonts. It has to be rebased onto the public main and looked through for private details first; pushing the branch as it is would put the old private history into the public repo. Until then the public download may not install speech recognition on that Mac.
 8. The cut planner is a set of rules, not a language model. A model-backed planner is a possible later step, not a promise.
-9. Words nobody said: check the two guards on other voices, languages and noisy sound, and on a clip that really ends in a made-up run (it came up once in six runs and has not been caught live). A wrong ending Whisper is sure of still gets through.
+9. Words nobody said: check the two guards on other voices, languages and noisy sound, and on a clip that really ends in a made-up run (it came up in three of eleven whole-talk runs and neither rule has been seen catching one live; 0.5.3 was tested on the recorded words). A wrong ending Whisper is sure of still gets through, and so do made-up words in the middle of a clip.
 
 Things to know: the judges read evidence sheets and screenshots, not the running app. S-Log2 was checked on one a7S II clip, not on an a6400. The careful speech settings work but were not better on the one clear recording tried; the word count of the quick setting moved between 153 and 164 from run to run, and the extra words were made up. The Windows and Mac downloads need Python installed. The Android signing key is kept outside the repo on Juwen's own disk (`E:\Sunting\keys`); losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
