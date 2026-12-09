@@ -33,12 +33,13 @@ def screen() -> str:
     return adb("exec-out", "cat", "/sdcard/ui.xml")
 
 
-def wait_for(text: str, seconds: int = 90) -> str:
+def wait_for(*texts: str, seconds: int = 90) -> str:
+    """The screen once every one of the texts is on it (or the last screen seen when the time is up)."""
     end = time.time() + seconds
     seen = ""
     while time.time() < end:
         seen = screen()
-        if text in seen:
+        if all(text in seen for text in texts):
             return seen
         time.sleep(3)
     return seen
@@ -67,11 +68,11 @@ def main() -> int:
     version = re.search(r"versionName=(\S+)", listed)
     note("it is the released version", bool(version), version.group(1) if version else "not listed")
     adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-    home = wait_for("Try with a sample", 120)
+    home = wait_for("Try with a sample", "Open review file", seconds=120)
     note("it opens on the review page", "Try with a sample" in home and "Open review file" in home)
     shot(out / "android-1-home.png")
     note("the sample button can be tapped", tap(home, "Try with a sample"))
-    review = wait_for("Drop", 60)
+    review = wait_for('text="Drop"', 'text="Good"', seconds=60)
     cuts = review.count('text="Drop"')
     note("the sample cut list opens", cuts >= 1 and 'text="Good"' in review, f"{cuts} cuts on screen")
     tap(review, "Good")
@@ -86,7 +87,7 @@ def main() -> int:
     shot(out / "android-2-review.png")
     adb("shell", "am", "force-stop", APP)
     adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-    again = wait_for("Keep", 60)
+    again = wait_for('text="Keep"', seconds=60)
     note("the marks are still there after closing the app", again.count('text="Keep"') == 1 and "Try with a sample" not in again)
     shot(out / "android-3-reopened.png")
     crashed = adb("logcat", "-d", "-b", "crash")
