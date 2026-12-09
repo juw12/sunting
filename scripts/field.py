@@ -372,8 +372,8 @@ def card(args) -> int:
 
     clips = work / "card"
     clips.mkdir()
-    core.ffmpeg(["-y", "-i", str(source), "-t", str(stop), *encode, str(clips / "C0001.MP4")])
-    core.ffmpeg(["-y", "-i", str(source), "-ss", str(start), "-t", str(round(stop - start, 2)), *encode, str(clips / "C0002.MP4")])
+    core.ffmpeg(["-y", "-i", str(source), "-t", str(stop), *encode, str(clips / "C9101.MP4")])
+    core.ffmpeg(["-y", "-i", str(source), "-ss", str(start), "-t", str(round(stop - start, 2)), *encode, str(clips / "C9102.MP4")])
     for path in shots:
         shutil.copyfile(path, clips / path.name)
         sidecar = path.with_name(path.stem + "M01.XML")
@@ -393,7 +393,7 @@ def card(args) -> int:
     name_of = lambda clip_id: by_id[clip_id]["name"]
     table = {clip["name"]: {"kind": clip["kind"], "score": clip.get("score"), "seconds": clip["duration"]} for clip in project["clips"]}
     print(json.dumps({"clips": table}), flush=True)
-    talks = ("C0001.MP4", "C0002.MP4")
+    talks = ("C9101.MP4", "C9102.MP4")  # named to sort after the camera files, as later clips on the card
     note("the two takes are seen as talk and every other clip as a shot",
          all(table[name]["kind"] == "talk" for name in talks) and all(row["kind"] == "broll" for name, row in table.items() if name not in talks), counted)
     good = [table[path.name]["score"] for path in shots]
@@ -412,6 +412,9 @@ def card(args) -> int:
         note(f"the shot that is {what} is not offered as a swap either", name not in offered, sorted(offered))
     twice = [(a, b) for index, a in enumerate(used) for b in used[index + 1:] if a[0] == b[0] and a[1] < b[2] - 0.01 and b[1] < a[2] - 0.01]
     note("no moment of a shot is used twice", not twice, twice[:3])
+    pieces = [f"{a['id']} and {b['id']} ({name_of(a['clip'])})" for a, b in zip(beats, beats[1:])
+              if a["type"] == b["type"] == "broll" and a["clip"] == b["clip"]]
+    note("no two cuts in a row are pieces of the same shot", not pieces, pieces)
 
     roles = [beat["role"] for beat in beats]
     opening = roles[: roles.index("card")] if "card" in roles else []
@@ -431,8 +434,8 @@ def card(args) -> int:
 
     # the second take: the lines said again come from the second clip only
     takes = planner.Picker(project).takes(look)
-    stale = [take for take in takes if name_of(take["clip"]) == "C0001.MP4" and take["in"] >= start - 0.2]
-    fresh = [take for take in takes if name_of(take["clip"]) == "C0002.MP4"]
+    stale = [take for take in takes if name_of(take["clip"]) == talks[0] and take["in"] >= start - 0.2]
+    fresh = [take for take in takes if name_of(take["clip"]) == talks[1]]
     print(json.dumps({"lines kept": [[name_of(take["clip"]), take["in"], take["out"], take["text"][:60]] for take in takes]}), flush=True)
     note("the second take has lines to use", len(fresh) >= 1, f"{len(fresh)} lines")
     note("the lines said again are taken from the second take only", not stale, [f"{take['in']}-{take['out']} {take['text'][:50]}" for take in stale])
@@ -461,7 +464,10 @@ def card(args) -> int:
             inside = [caption for caption in marks["captions"] if clock - 0.001 <= caption["at"] < clock + length]
             for caption in inside[:1] + inside[-1:] if len(inside) > 1 else inside:
                 said = beat["in"] + caption["at"] - clock  # the moment of the clip this caption comes up on
-                found = heard_at(record["path"], caption["at"], by_id[beat["clip"]]["path"], said)
+                span = round(min(0.8, clock + length - caption["at"] - 0.04), 2)  # listen only as far as this cut goes
+                if span < 0.3:
+                    continue
+                found = heard_at(record["path"], caption["at"], by_id[beat["clip"]]["path"], said, span=span)
                 sync.append({"cut": beat["id"], "caption": caption["text"][:30], "at": caption["at"], "clip_time": round(said, 3), "off": found and found[0], "alike": found and found[1]})
         clock += length
     print(json.dumps({"sync": sync}), flush=True)
