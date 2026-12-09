@@ -126,6 +126,10 @@ def main() -> int:
     inside = sorted(path.name for path in whole.rglob("ffmpeg*") if path.is_file())
     note("it has ffmpeg without anyone installing one", seen.get("ffmpeg") is True,
          f"fetched by the program into its data folder: {fetched}" if fetched else f"packed inside: {inside}" if inside else "found somewhere on this machine")
+    first = seen.get("first_start", "")
+    note("on a first start the start page is told that ffmpeg is on its way, and asks again when it is here",
+         (first == "fetched" and seen.get("page_followed") is True) if fetched else first == "",
+         f"ffmpeg {first}, the page asked again after that: {seen.get('page_followed')}" if first else "ffmpeg was there from the start, nothing to wait for")
     note("it ends when its window is closed", code == 0, f"exit code {code}" if code is not None else "still running after 900 s, stopped by the check")
 
     code, took = start(exe, ["doctor"], environment, 300)

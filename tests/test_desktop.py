@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
 import types
 import urllib.request
 from pathlib import Path
@@ -32,8 +33,11 @@ class FakeWindow:
         self.closed = True
 
 
-def fake_webview(monkeypatch, started):
-    """A pywebview that opens no window: start() loads the page like a browser would, then runs the callback."""
+def fake_webview(monkeypatch, started, follows=False):
+    """A pywebview that opens no window: start() loads the page like a browser would, then runs the callback.
+
+    With `follows` the page keeps asking for the state, as the real start page does while ffmpeg is fetched.
+    """
     module = types.ModuleType("webview")
     module.FOLDER_DIALOG, module.OPEN_DIALOG = 20, 10
     made = {}
@@ -47,7 +51,20 @@ def fake_webview(monkeypatch, started):
         page = urllib.request.urlopen(made["url"], timeout=10).read().decode()
         token = page.split('name="sunting-token" content="')[1].split('"')[0]
         request = urllib.request.Request(made["url"] + "api/state", headers={"X-Sunting-Token": token, "User-Agent": "test window"})
-        started.append(json.loads(urllib.request.urlopen(request, timeout=10).read())["version"])
+        first = json.loads(urllib.request.urlopen(request, timeout=10).read())
+        started.append(first["version"])
+        made["first_state"] = first["doctor"]
+
+        def keep_asking():
+            while not made["window"].closed:
+                try:
+                    urllib.request.urlopen(request, timeout=10).read()
+                except OSError:
+                    return
+                time.sleep(0.2)
+
+        if follows:
+            threading.Thread(target=keep_asking, daemon=True).start()
         if func:
             func()
 
@@ -73,6 +90,31 @@ def test_app_window_opens_the_editor_and_stops_it_when_closed(home, monkeypatch,
         raise AssertionError("the editor is still running")
     except OSError:
         pass
+
+
+def test_on_a_first_start_the_window_fetches_ffmpeg_and_the_page_follows(home, monkeypatch, tmp_path):
+    """Found with the released 0.8.0 on an office PC: the page showed a command to type and never changed."""
+    made = fake_webview(monkeypatch, [], follows=True)
+    have = {"ffmpeg": ""}
+    during = []
+    monkeypatch.setattr(desktop.doctor, "FETCH", {"state": "", "note": ""})
+    monkeypatch.setattr(desktop.doctor, "check", lambda: {"ready": bool(have["ffmpeg"]), "ffmpeg": have["ffmpeg"], "fetch": desktop.doctor.FETCH["state"]})
+
+    def fetch(echo):
+        during.append(desktop.doctor.FETCH["state"])
+        have["ffmpeg"] = "ffmpeg"
+        return "bin"
+
+    monkeypatch.setattr(desktop.doctor, "fetch_ffmpeg", fetch)
+    monkeypatch.setattr(server, "PAGE_COUNT", {})
+    report = tmp_path / "window.json"
+    assert desktop.run(str(report)) == 0
+    assert made["first_state"]["fetch"] == "fetching"  # said before the page loads: no command to type is shown
+    assert during == ["fetching"]
+    seen = core.read_json(report)
+    assert seen["first_start"] == "fetched" and seen["ffmpeg"] is True
+    assert seen["page_followed"] is True  # the page asked again after the fetch ended
+    assert desktop.doctor.FETCH["state"] == ""
 
 
 def test_choosing_a_folder_uses_the_windows_own_dialog(monkeypatch):

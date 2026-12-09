@@ -14,6 +14,10 @@ from . import core
 # gyan.dev "essentials" build (GPL, x264 + libass), served from its GitHub mirror.
 FFMPEG_ZIP = "https://github.com/GyanD/codexffmpeg/releases/download/8.0/ffmpeg-8.0-essentials_build.zip"
 
+# What the app window is doing about a missing ffmpeg, for the start page: "" (nothing), "fetching", or "failed"
+# with a note that says what to do by hand.
+FETCH = {"state": "", "note": ""}
+
 
 def have(module: str) -> bool:
     return importlib.util.find_spec(module) is not None
@@ -34,6 +38,7 @@ def check() -> dict:
     status["data"] = str(core.data_root())
     status["titles"] = bool(status["ffmpeg"]) and core.can_burn_titles()
     status["ready"] = bool(status["ffmpeg"] and status["ffprobe"] and status["opencv"] and status["titles"])
+    status["fetch"], status["fetch_note"] = FETCH["state"], FETCH["note"]
     return status
 
 
@@ -48,7 +53,7 @@ def fetch_ffmpeg(echo=print) -> str:
         start = archive.stat().st_size if archive.exists() else 0
         request = urllib.request.Request(FFMPEG_ZIP, headers={"Range": f"bytes={start}-", "User-Agent": "sunting"})
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with core.open_url(request, timeout=30) as response:
                 resumed = response.status == 206
                 with open(archive, "ab" if resumed else "wb") as handle:
                     shutil.copyfileobj(response, handle, 1 << 20)
@@ -68,6 +73,19 @@ def fetch_ffmpeg(echo=print) -> str:
                 archive.unlink(missing_ok=True)
             echo(f"attempt {attempt}: {error}")
     raise RuntimeError("could not download ffmpeg; put ffmpeg.exe and ffprobe.exe in " + str(bin_dir))
+
+
+def fetch_for_window(echo=print) -> bool:
+    """The app window's own fetch. The start page reads FETCH and shows it, instead of a command to type."""
+    FETCH.update(state="fetching", note="")
+    try:
+        fetch_ffmpeg(echo)
+    except Exception as error:  # no network, a blocked site, or a system with no download
+        FETCH.update(state="failed", note=str(error))
+        echo(f"ffmpeg could not be fetched: {error}")
+        return False
+    FETCH.update(state="", note="")
+    return True
 
 
 def report(fix: bool = False) -> int:

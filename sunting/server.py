@@ -139,6 +139,7 @@ def clean_edl(project: dict, data: dict) -> dict:
 
 
 PAGE_CALLS: list[tuple[str, str]] = []  # the last calls the page made with the right token
+PAGE_COUNT: dict[str, int] = {}  # how often the page asked for each of them, since the start
 PICKER = None  # the app window sets this to its own 'choose' window (sunting.desktop)
 
 
@@ -252,6 +253,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Only the page's own script knows the token, so a call here means the page is drawn and running.
                 PAGE_CALLS.append((path, self.headers.get("User-Agent", "")[:160]))
                 del PAGE_CALLS[:-20]
+                PAGE_COUNT[path] = PAGE_COUNT.get(path, 0) + 1
                 return self.api(path[5:].strip("/").split("/"), query)
             raise ApiError(404, "not found")
         except ApiError as error:

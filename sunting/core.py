@@ -61,6 +61,8 @@ def tool(name: str) -> str:
     found = shutil.which(name)
     if found:
         return found
+    if getattr(sys, "frozen", False):  # the packed program: there is no Python to type a command into
+        raise ToolMissing(f"{name} not found. Put {exe} in {bin_dir} and start Sunting again.")
     raise ToolMissing(f"{name} not found. Run: python -m sunting doctor --fix")
 
 
@@ -302,23 +304,64 @@ class QuietJob(Job):
             print(f"[{self.progress * 100:5.1f}%] {message}", flush=True)
 
 
+def certificate_lists() -> list:
+    """The lists a download is checked against after the system's own list refused it, in order.
+
+    1. The system's list, read the way Python 3.13 reads it: a certificate the system trusts is enough even when
+       the one that signed it is not in the list. Windows keeps such in-between certificates, and the Python
+       inside the packed program (3.12) refused every download on a computer that had one.
+    2. certifi's list, for a Python with no list of its own (python.org builds on a Mac, a packed app).
+    Every one of them still checks the certificate and the name of the site.
+    """
+    import ssl
+
+    lists = []
+    system = ssl.create_default_context()
+    system.verify_flags |= getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+    lists.append(system)
+    try:
+        import certifi
+
+        lists.append(ssl.create_default_context(cafile=certifi.where()))
+    except (ImportError, OSError):
+        pass
+    return lists
+
+
 def open_url(request, timeout: float = 30):
-    """urlopen that also works where Python has no certificate store of its own (python.org builds on a Mac,
-    and the packed app). Certificates are still checked: the second try uses certifi's list."""
+    """urlopen that tries the other certificate lists when the system's own list refuses the site."""
     import ssl
     import urllib.error
     import urllib.request
 
+    def again():
+        """A new copy for every try. Sending a request through a proxy rewrites it (the proxy becomes its host),
+        so the same one sent a second time asks the proxy for the wrong place and comes back 502."""
+        if isinstance(request, str):
+            return request
+        return urllib.request.Request(
+            request.full_url,
+            data=request.data,
+            headers=dict(request.headers),
+            origin_req_host=request.origin_req_host,
+            unverifiable=request.unverifiable,
+            method=getattr(request, "method", None),  # only there when one was given
+        )
+
     try:
-        return urllib.request.urlopen(request, timeout=timeout)
+        return urllib.request.urlopen(again(), timeout=timeout)
     except urllib.error.URLError as error:
         if not isinstance(getattr(error, "reason", None), ssl.SSLCertVerificationError):
             raise
+        refused = error
+    for context in certificate_lists():
         try:
-            import certifi
-        except ImportError:
-            raise error from None
-        return urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+            return urllib.request.urlopen(again(), timeout=timeout, context=context)
+        except urllib.error.URLError as error:
+            if not isinstance(getattr(error, "reason", None), ssl.SSLCertVerificationError):
+                raise
+            refused = error
+    raise refused
 
 
 def download(url: str, target: Path, expect: int = 0, tries: int = 5) -> Path:

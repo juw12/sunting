@@ -181,6 +181,24 @@ function newsDialog() {
 }
 
 // ---------- start
+// What the start page says while ffmpeg is not there. The app window fetches it by itself, so it never asks
+// anyone to type a command; the page in a browser has a terminal next to it and does.
+function toolsNote(doctor) {
+  if (doctor.ffmpeg && doctor.titles === false) return "This ffmpeg cannot draw titles (no libass). On a Mac: brew install ffmpeg-full, then start Sunting again.";
+  if (doctor.fetch === "fetching") return "Getting ffmpeg (about 100 MB, once). The buttons switch on when it is here.";
+  if (doctor.fetch === "failed") return `ffmpeg is missing and could not be fetched: ${String(doctor.fetch_note).replace(/\.$/, "")}. Then start Sunting again.`;
+  return "ffmpeg is missing. Close this, run: python -m sunting doctor --fix";
+}
+async function followTools() {
+  while (S.boot.doctor.fetch === "fetching") {
+    await sleep(2000);
+    const now = (await api("state")).doctor;
+    if (now.fetch === "fetching") continue;
+    S.boot.doctor = now;
+    if (!S.project) draw();
+  }
+}
+
 function viewStart() {
   const doctor = S.boot.doctor;
   const start = guard(async () => {
@@ -209,9 +227,7 @@ function viewStart() {
           h("li", {}, h("span", { class: "n" }, "0" + (index + 1)), h("b", {}, name), " — " + text)))),
       h("div", { class: "panel stack" },
         h("h2", {}, "New project"),
-        doctor.ready ? null : h("p", { class: "warn" }, doctor.ffmpeg && doctor.titles === false
-          ? "This ffmpeg cannot draw titles (no libass). On a Mac: brew install ffmpeg-full, then start Sunting again."
-          : "ffmpeg is missing. Close this, run: python -m sunting doctor --fix"),
+        doctor.ready ? null : h("p", { class: "warn", id: "tools-note" }, toolsNote(doctor)),
         doctor.whisper ? null : h("p", { class: "warn" }, "Whisper is not installed, so speech will not be captioned. pip install faster-whisper"),
         h("label", { class: "field" }, h("span", {}, "Folder with your clips"),
           h("div", { class: "row" },
@@ -945,4 +961,5 @@ guard(async () => {
   const wanted = location.hash.slice(1);
   if (wanted && S.boot.projects.some((project) => project.id === wanted)) await openProject(wanted);
   else draw();
+  await followTools();
 })();
