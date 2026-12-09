@@ -449,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
             beat = next((item for item in edl.get("beats", []) if item.get("id") == wanted and item.get("type") != "card"), None)
             if not beat:
                 raise ApiError(404, "no such cut")
+            if data.get("scrub"):  # the stretch under the slider, frame for frame, with the look and the sound
+                return self.send_json(render.scrub_preview(project, beat, edl, style.saved_or_default(project["style"])))
             return self.send_json({"file": render.cut_preview(project, beat, edl, style.saved_or_default(project["style"]))})
         if action == "phone":
             return self.send_json(core.start_job("phone", lambda job: phone.write_pack(core.load_project(project_id), job), project_id).public())

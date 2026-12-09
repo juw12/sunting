@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 import wave
 from pathlib import Path
@@ -127,6 +128,61 @@ def cut_preview(project: dict, beat: dict, edl: dict, style: dict) -> str:
             raw.unlink(missing_ok=True)
             ready.unlink(missing_ok=True)
     return name
+
+
+def scrub_frames(beat: dict, clip: dict, fps: float) -> tuple[int, int]:
+    """First and last clip frame under the Review Board's slider: the cut and one second either side."""
+    first = int(math.floor(max(0.0, beat["in"] - 1) * fps + 0.5))
+    last = max(first + 1, int(math.floor(min(clip["duration"], beat["out"] + 1) * fps)) - 1)
+    return first, last
+
+
+def scrub_preview(project: dict, beat: dict, edl: dict, style: dict) -> dict:
+    """The stretch under a cut's slider with its look and its sound, one frame of the file for each frame of the clip.
+
+    The slider counts the clip's own frames, so this file is made at the clip's frame rate, not the edit's:
+    frame k of the file is frame `first + k` of the clip. Cutaways are left out; the slider is about this clip.
+    """
+    folder = core.project_dir(project["id"]) / "cuts"
+    folder.mkdir(exist_ok=True)
+    clip = next(item for item in project["clips"] if item["id"] == beat["clip"])
+    fps = float(clip.get("fps") or edl["fps"])
+    first, last = scrub_frames(beat, clip, fps)
+    count = last - first + 1
+    width, height = frame_size(edl, "preview")
+    lut = project.get("lut", "")
+    recipe = {
+        "scrub": [beat["clip"], first, last, beat.get("crop", 0.5), fps],
+        "frame": [width, height],
+        "style": style,
+        "lut": lut,
+        "clip": [clip.get("transform"), clip.get("primaries", "")],
+    }
+    name = "s" + hashlib.sha256(json.dumps(recipe, sort_keys=True, default=str).encode()).hexdigest()[:19] + ".mp4"
+    target = folder / name
+    if not target.exists():
+        kept = sorted(folder.glob("*.mp4"), key=lambda path: path.stat().st_mtime)
+        for old in kept[:-40]:
+            old.unlink(missing_ok=True)
+        ready = folder / f"{time.time_ns()}.part.mp4"
+        picture = ",".join([
+            geometry(width, height, fps, beat.get("crop", 0.5)),
+            *transform_filters(clip["transform"], lut, clip.get("primaries", "")),
+            *look_filters(style, width, height),
+        ])
+        # a quarter of a frame early: the wanted frame is the first one kept, whatever the rounding of the time
+        seek = max(0.0, (first - 0.25) / fps)
+        sound = ["-af", "aresample=48000", "-c:a", "aac", "-b:a", "128k", "-t", f"{count / fps:.4f}"] if clip["has_audio"] else ["-an"]
+        try:
+            core.ffmpeg([
+                "-ss", f"{seek:.4f}", "-i", clip["proxy"], "-vf", picture, "-frames:v", str(count),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-g", "6", "-pix_fmt", "yuv420p",
+                *sound, "-movflags", "+faststart", str(ready),
+            ])
+            ready.replace(target)
+        finally:
+            ready.unlink(missing_ok=True)
+    return {"file": name, "first": first, "last": last, "fps": fps}
 
 
 def timeline(edl: dict, style: dict) -> dict:

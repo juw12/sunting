@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import time
 from pathlib import Path
 
@@ -204,6 +205,47 @@ def preview_still(source: str, at: float, style: dict, transform: str = "rec709"
 
 # ---------------------------------------------------------------- Style Lab
 
+# How far apart two looks may be on each number before they count as fully different.
+MATCH_SPAN = {"contrast": 0.25, "saturation": 0.2, "warmth": 0.25, "black": 0.08, "white": 0.1, "mid": 0.2, "split": 0.15, "corners": 0.3}
+
+
+def picture_numbers(small: np.ndarray) -> dict:
+    """The colour numbers of one small BGR frame, and how much of its height is black bars."""
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    rgb = small[:, :, ::-1].astype(np.float32) / 255
+    gray = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    height = small.shape[0]
+    dark = gray.mean(axis=1) < 0.03
+    top = int(np.argmax(~dark)) if (~dark).any() else 0
+    bottom = int(np.argmax(~dark[::-1])) if (~dark).any() else 0
+    bars = (top + bottom) / height
+    if top + bottom >= height * 8 // 9:  # nearly all black: measure the whole frame
+        top = bottom = 0
+    picture = gray[top : height - bottom]
+    levels = np.percentile(picture, [1, 5, 33, 50, 67, 95, 99])
+    lit = hsv[:, :, 2] > 30
+    red_over_blue = (rgb[:, :, 0] - rgb[:, :, 2])[top : height - bottom]
+    bright, dim = picture >= levels[4], picture <= levels[2]
+    tall, wide = picture.shape
+    edge_y, edge_x = max(1, tall // 5), max(1, wide // 5)
+    corners = np.concatenate([picture[:edge_y, :edge_x].ravel(), picture[:edge_y, -edge_x:].ravel(),
+                              picture[-edge_y:, :edge_x].ravel(), picture[-edge_y:, -edge_x:].ravel()])
+    centre = picture[tall * 3 // 10 : tall * 7 // 10, wide * 3 // 10 : wide * 7 // 10]
+    return {
+        "black": float(levels[0]),
+        "white": float(levels[6]),
+        "contrast": float(levels[5] - levels[1]),
+        "mid": float(levels[3]),
+        "saturation": float(hsv[:, :, 1][lit].mean() / 255) if lit.any() else 0.0,
+        "warmth": float((rgb[:, :, 0].mean() - rgb[:, :, 2].mean()) / (gray.mean() + 0.05)),
+        # warm highlights over cool shadows: how much redder than blue the bright third is, against the dark third
+        "split": float(red_over_blue[bright].mean() - red_over_blue[dim].mean()) if bright.any() and dim.any() else 0.0,
+        # a vignette: how bright the corners are against the middle (what is in the shot moves this too)
+        "corners": float((corners.mean() + 0.02) / (centre.mean() + 0.02)),
+        "bars": bars,
+    }
+
+
 def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> dict:
     """Cut rhythm and colour of a finished video: the facts a style is suggested from."""
     capture = cv2.VideoCapture(video)
@@ -211,7 +253,7 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
     total = capture.get(cv2.CAP_PROP_FRAME_COUNT) / fps if fps else 0
     hop = max(1, round(fps / 8))
     cuts, last_cut, previous, index, changing = [], 0.0, None, 0, False
-    luma, saturation, warmth, grain, bars = [], [], [], [], []
+    colour, grain, bars = [], [], []
     while True:
         if not capture.grab():
             break
@@ -235,18 +277,9 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
                     last_cut = now
             previous = hist
             if index % (hop * 8) == 0:
-                rgb = small[:, :, ::-1].astype(np.float32) / 255
-                gray = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-                rows = gray.mean(axis=1)
-                dark = rows < 0.03
-                top = int(np.argmax(~dark)) if (~dark).any() else 0
-                bottom = int(np.argmax(~dark[::-1])) if (~dark).any() else 0
-                bars.append((top + bottom) / 90)
-                picture = gray[top : 90 - bottom] if top + bottom < 80 else gray
-                luma.append(np.percentile(picture, [1, 5, 50, 95, 99]))
-                lit = hsv[:, :, 2] > 30
-                saturation.append(float(hsv[:, :, 1][lit].mean() / 255) if lit.any() else 0.0)
-                warmth.append(float((rgb[:, :, 0].mean() - rgb[:, :, 2].mean()) / (gray.mean() + 0.05)))
+                numbers = picture_numbers(small)
+                bars.append(numbers.pop("bars"))
+                colour.append(numbers)
                 full = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
                 grain.append(float(np.median(np.abs(full - cv2.GaussianBlur(full, (0, 0), 1.5)))) / 255)
                 if job and total:
@@ -256,7 +289,7 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
     seconds = index / fps
     edges = [0.0] + cuts + [seconds]
     shots = np.diff(edges) if len(edges) > 2 else np.array([seconds])
-    levels = np.array(luma).mean(axis=0) if luma else np.zeros(5)
+    mean = {key: float(np.mean([row[key] for row in colour])) if colour else 0.0 for key in MATCH_SPAN}
     bar = float(np.median(bars)) if bars else 0.0
     width = capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 16
     height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 9
@@ -267,11 +300,7 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
         "shot_median": round(float(np.median(shots)), 2),
         "shot_fast": round(float(np.percentile(shots, 25)), 2),
         "shot_slow": round(float(np.percentile(shots, 75)), 2),
-        "black": round(float(levels[0]), 3),
-        "white": round(float(levels[4]), 3),
-        "contrast": round(float(levels[3] - levels[1]), 3),
-        "saturation": round(float(np.mean(saturation)) if saturation else 0.0, 3),
-        "warmth": round(float(np.mean(warmth)) if warmth else 0.0, 3),
+        **{key: round(mean[key], 3) for key in MATCH_SPAN},
         "grain": round(float(np.mean(grain)) if grain else 0.0, 4),
         "picture_ratio": round(float(width / (height * max(0.2, 1 - bar))), 2),
         "frame_ratio": round(float(width / height), 2),
@@ -386,32 +415,14 @@ def grab_reference_stills(video: str, seconds: float) -> list[bytes]:
     return stills
 
 
-# How far apart two looks may be on each number before they count as fully different.
-MATCH_SPAN = {"contrast": 0.25, "saturation": 0.2, "warmth": 0.25, "black": 0.08, "white": 0.1}
-
-
 def still_numbers(image: bytes) -> dict:
     """The colour numbers of one frame, measured the same way as measure() does on a video."""
     frame = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
     if frame is None:
         raise RuntimeError("could not read a frame")
-    small = cv2.resize(frame, (160, 90))
-    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-    rgb = small[:, :, ::-1].astype(np.float32) / 255
-    gray = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-    dark = gray.mean(axis=1) < 0.03
-    top = int(np.argmax(~dark)) if (~dark).any() else 0
-    bottom = int(np.argmax(~dark[::-1])) if (~dark).any() else 0
-    picture = gray[top : 90 - bottom] if top + bottom < 80 else gray
-    levels = np.percentile(picture, [1, 5, 50, 95, 99])
-    lit = hsv[:, :, 2] > 30
-    return {
-        "black": float(levels[0]),
-        "white": float(levels[4]),
-        "contrast": float(levels[3] - levels[1]),
-        "saturation": float(hsv[:, :, 1][lit].mean() / 255) if lit.any() else 0.0,
-        "warmth": float((rgb[:, :, 0].mean() - rgb[:, :, 2].mean()) / (gray.mean() + 0.05)),
-    }
+    numbers = picture_numbers(cv2.resize(frame, (160, 90)))
+    numbers.pop("bars")
+    return numbers
 
 
 def own_numbers(look: dict, clips: list[dict]) -> dict:
@@ -430,7 +441,7 @@ def own_numbers(look: dict, clips: list[dict]) -> dict:
 
 def match_score(reference: dict, yours: dict) -> int:
     """0 to 100: how close the colour numbers are. It compares numbers, not how the pictures feel."""
-    gaps = [min(1.0, abs(reference[key] - yours[key]) / span) for key, span in MATCH_SPAN.items()]
+    gaps = [min(1.0, abs(reference[key] - yours[key]) / span) for key, span in MATCH_SPAN.items() if key in reference]
     return round(100 * (1 - float(np.mean(gaps))))
 
 
@@ -448,14 +459,15 @@ def match(look: dict, clips: list[dict]) -> dict:
         raise ValueError("this style was not learned from a reference")
     yours = own_numbers(look, judge_clips(clips))
     return {
-        "reference": {key: reference[key] for key in MATCH_SPAN},
+        "reference": {key: reference[key] for key in MATCH_SPAN if key in reference},  # a style learned before 0.4.0 has five of the seven
         "yours": yours,
         "score": match_score(reference, yours),
         "frames": len(judge_clips(clips)),
+        "clips": [clip["id"] for clip in judge_clips(clips)],
     }
 
 
-def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None, rounds: int = 5) -> dict:
+def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None, rounds: int = 8) -> dict:
     """Move the colour sliders until the user's own graded frames measure like the reference.
 
     learn() can only guess the grade from the reference alone. This closes the loop: grade the
@@ -488,6 +500,62 @@ def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None
         grade["warmth"] = clamp(grade["warmth"] + (reference["warmth"] - yours["warmth"]) * 2.5, -1.0, 1.0)
         grade["fade"] = clamp(grade["fade"] + (reference["black"] - yours["black"]) * 0.8, 0.0, 0.15)
         grade["rolloff"] = clamp(grade["rolloff"] + (yours["white"] - reference["white"]) * 0.8, 0.0, 0.15)
+        if "mid" in reference:  # exposure is in stops: twice as bright in the middle is one stop up
+            grade["exposure"] = clamp(grade["exposure"] + math.log2((reference["mid"] + 0.02) / (yours["mid"] + 0.02)) * 0.8, -1.0, 1.0)
+        if "split" in reference and not grade["mono"]:
+            grade["split"] = clamp(grade["split"] + (reference["split"] - yours["split"]) * 3.0, 0.0, 1.0)
+        if "corners" in reference:  # darker corners than the reference: less vignette
+            grade["vignette"] = clamp(grade["vignette"] + (yours["corners"] - reference["corners"]) * 1.2, 0.0, 0.8)
     best["match"] = {"score": best_score, "before": first_score, "frames": len(chosen)}
     best["id"], best["name"] = look["id"], look["name"]
     return best
+
+
+def picture_distance(first: dict, second: dict, clips: list[dict]) -> float:
+    """How different two looks are on the same frames: the mean colour difference (CIE76 Delta E; about 2 is just visible).
+
+    Frames are shrunk first, so grain, which is random, does not count as a difference.
+    """
+    def lab(look: dict, clip: dict) -> np.ndarray:
+        image = preview_still(clip["proxy"], clip["duration"] / 2, look, clip.get("transform", "rec709"), primaries=clip.get("primaries", ""))
+        frame = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
+        small = cv2.resize(frame, (96, 54), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+        return cv2.cvtColor(small, cv2.COLOR_BGR2Lab)
+
+    gaps = [float(np.linalg.norm(lab(first, clip) - lab(second, clip), axis=2).mean()) for clip in clips]
+    return round(float(np.mean(gaps)), 2)
+
+
+def round_trip(clips: list[dict], truth: dict, folder: Path) -> dict:
+    """Does a look come back? Grade the clips with a known look, learn from that video alone, match, then compare pictures.
+
+    This is the one case where the right answer is known: the same footage, and a look made with these same sliders.
+    A real reference has other footage and a grade from another tool, so it will come back less well than this.
+    """
+    chosen = judge_clips(clips)
+    truth = merged(truth)
+    reference = Path(folder) / "round-trip.mp4"
+    inputs, parts = [], []
+    for index, clip in enumerate(chosen):
+        inputs += ["-ss", f"{max(0.0, clip['duration'] / 2 - 1.5):.2f}", "-t", "3", "-i", clip["proxy"]]
+        chain = ["scale=640:360", "setsar=1", "fps=25", *transform_filters(clip.get("transform", "rec709"), primaries=clip.get("primaries", "")),
+                 *look_filters(truth, 640, 360)]
+        parts.append(f"[{index}:v]{','.join(chain)}[v{index}]")
+    joined = "".join(f"[v{index}]" for index in range(len(chosen))) + f"concat=n={len(chosen)}:v=1:a=0[out]"
+    try:
+        core.ffmpeg([*inputs, "-filter_complex", ";".join(parts + [joined]), "-map", "[out]", "-c:v", "libx264", "-preset", "veryfast",
+                     "-crf", "14", "-pix_fmt", "yuv420p", str(reference)])
+        measured = measure(str(reference))
+    finally:
+        reference.unlink(missing_ok=True)
+    guessed = suggest(measured, "round trip", get_style("founder-pov"))  # what learn() does with a reference
+    guessed["id"] = "round-trip"
+    tuned = tune_to_reference(guessed, clips)
+    return {
+        "frames": len(chosen),
+        "plain": picture_distance(merged({}), truth, chosen),      # no look at all, against the known look
+        "guessed": picture_distance(guessed, truth, chosen),       # learned from the video alone
+        "tuned": picture_distance(tuned, truth, chosen),           # after "Match my footage"
+        "score": tuned["match"],
+        "grade": {key: tuned["grade"][key] for key in ("exposure", "contrast", "saturation", "warmth", "split", "fade", "rolloff")},
+    }
