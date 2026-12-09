@@ -128,7 +128,28 @@ def test_the_packed_program_is_also_the_command_line(home, monkeypatch, capsys):
     assert desktop.main(["no-such-command"]) == 2  # wrong words end the program, they do not open a window
     assert seen == [("doctor", True)]
     capsys.readouterr()
+
+    def broken(fix=False):
+        raise FileNotFoundError("a tool is missing")
+
+    monkeypatch.setattr(command_line.doctor, "report", broken)
+    assert desktop.main(["doctor"]) == 1  # a fault ends the program with its story in the log, not in a box
+    told = capsys.readouterr()
+    assert "a tool is missing" in told.err and "ended with 1" in told.out
     monkeypatch.delenv("SUNTING_WINDOW_TEST", raising=False)
     for words in ([], ["app"], ["-psn_0_12345"]):  # by itself, or as macOS once started apps: the window
         assert desktop.main(words) == 0
     assert seen[1:] == [("window", "")] * 3
+
+
+def test_sample_clips_do_not_need_a_voice_that_cannot_be_started(monkeypatch, tmp_path):
+    """Found by the packed-program field check: with no PowerShell on PATH the sample clips stopped half made."""
+    from sunting import demo
+
+    monkeypatch.setattr(demo, "powershell", lambda: str(tmp_path / "no-such-program.exe"))
+    assert demo.speak("hello", tmp_path / "voice.wav") is False  # the caller then uses tone bursts
+    monkeypatch.undo()
+    import os
+
+    if os.name == "nt":
+        assert demo.powershell().lower().endswith("powershell.exe") and os.path.isabs(demo.powershell())

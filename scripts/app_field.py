@@ -48,7 +48,8 @@ def plain_environment(home: Path) -> dict:
             and key not in ("pythonLocation", "Python_ROOT_DIR", "Python2_ROOT_DIR", "Python3_ROOT_DIR")}
     if os.name == "nt":
         windows = os.environ.get("SystemRoot", r"C:\Windows")
-        keep["PATH"] = os.pathsep.join([windows + r"\System32", windows, windows + r"\System32\Wbem"])
+        keep["PATH"] = os.pathsep.join([windows + r"\System32", windows, windows + r"\System32\Wbem",
+                                        windows + r"\System32\WindowsPowerShell\v1.0"])  # the PATH of a new Windows
     else:
         keep["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     keep["SUNTING_HOME"] = str(home)
@@ -146,7 +147,7 @@ def main() -> int:
     counted = re.search(r"\{'clips': (\d+), 'talk': (\d+), 'broll': (\d+)\}", said)
     done = re.search(r"^done: (.+?)\s+\(([\d.]+) s, (\d+)x(\d+)\)\s*$", said, re.M)
     note("with 'edit' it goes from the folder of clips to a video", code == 0 and bool(done), f"exit code {code} after {took} s")
-    note("speech recognition works inside the program", bool(counted) and int(counted.group(2)) >= 1,
+    note("speech recognition works inside the program", bool(counted) and int(counted.group(2)) >= 1 and "Traceback" not in said,
          f"talk heard in {counted.group(2)} of {counted.group(1)} clips with the '{args.whisper}' model" if counted else "no count in the log")
     video = Path(done.group(1)) if done else Path("missing")
     note("the video is a file in the program's data folder", video.is_file() and str(home).lower() in str(video.resolve()).lower() and video.stat().st_size > 100_000,

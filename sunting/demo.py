@@ -27,8 +27,14 @@ SIDECAR = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def powershell() -> str:
+    """Windows PowerShell by its full path, so a program started with a short PATH still finds it."""
+    known = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    return str(known) if known.exists() else "powershell"
+
+
 def speak(text: str, target: Path) -> bool:
-    """Spoken test audio from the Windows voice. Returns False where there is none."""
+    """Spoken test audio from the Windows voice. Returns False where there is none or it cannot be started."""
     if os.name != "nt":
         return False
     script = (
@@ -36,8 +42,11 @@ def speak(text: str, target: Path) -> bool:
         "$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
         f"$voice.SetOutputToWaveFile('{target}'); $voice.Speak('{text}'); $voice.Dispose()"
     )
-    done = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True,
-                          creationflags=core.NO_WINDOW)
+    try:
+        done = subprocess.run([powershell(), "-NoProfile", "-Command", script], capture_output=True,
+                              creationflags=core.NO_WINDOW)
+    except OSError:  # no PowerShell to start: the caller falls back to tone bursts
+        return False
     return done.returncode == 0 and target.exists() and target.stat().st_size > 2000
 
 

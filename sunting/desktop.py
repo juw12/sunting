@@ -134,6 +134,11 @@ def main(argv: list[str] | None = None) -> int:
             code = command_line(words)
         except SystemExit as stop:  # the command line's own way to say "wrong words"
             code = stop.code if isinstance(stop.code, int) else 1
+        except Exception:  # left alone, a packed app shows this in a box and waits for a click nobody sees
+            import traceback
+
+            traceback.print_exc()
+            code = 1
         print(f"Sunting command ended with {code}", flush=True)
         return code
     return run(os.environ.get("SUNTING_WINDOW_TEST", ""))
