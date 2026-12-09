@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import urllib.request
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import cv2
@@ -215,6 +217,53 @@ def speech(args) -> int:
         band = f"rows {rows[0]}-{rows[-1]} of 180" if len(rows) else "nothing"
         note("the caption is drawn on the picture", 0.003 < float(changed.mean()) < 0.35, f"{float(changed.mean()):.2%} of the frame is caption, {band}")
     core.write_json(out / "speech.json", {"heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12], "render_seconds": record["seconds"]})
+    shutil.rmtree(work, ignore_errors=True)
+    return finish()
+
+
+def plain(word: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", word.lower())
+
+
+def tail(args) -> int:
+    """The end of a clip. Whisper can go on writing after the sound stops; nothing may be written down that is not said.
+
+    The same recording is cut at several lengths. What is said is taken from a longer cut heard with the careful
+    setting: the last words of every short cut have to be in it.
+    """
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="sunting-field-"))
+    source = fetch(args.source, work)
+
+    def heard(seconds: int, size: str) -> list[dict]:
+        wav = work / f"cut-{seconds}.wav"
+        if not wav.exists():
+            core.ffmpeg(["-y", "-i", str(source), "-t", str(seconds), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+        result = analyze.transcribe(str(wav), size)
+        return [word for segment in (result or {}).get("segments", []) for word in segment["words"]]
+
+    lengths = [int(part) for part in args.lengths.split(",")]
+    truth = [plain(word["w"]) for word in heard(max(lengths) + 25, "small")]
+    truth = [word for word in truth if word]
+    note("the longer cut is heard", len(truth) > 40, f"{len(truth)} words in {max(lengths) + 25} s with the careful setting")
+    record = []
+    for size in args.whisper.split(","):
+        for seconds in lengths:
+            words = heard(seconds, size)
+            said = [plain(word["w"]) for word in words]
+            keep = [index for index, word in enumerate(said) if word]
+            said = [said[index] for index in keep]
+            blocks = SequenceMatcher(None, said, truth, autojunk=False).get_matching_blocks()
+            last = max((block.a + block.size for block in blocks if block.size >= 2), default=0)
+            extra = [words[index] for index in keep[last:]]
+            detail = "; ".join(f"{word['w']} {word['s']}-{word['e']} p{word.get('p')}" for word in extra)
+            print("tail:", size, seconds, json.dumps([[word["s"], word["e"], word["w"], word.get("p")] for word in words[-8:]]), flush=True)
+            # one word may be cut in half by the end of the clip and misheard
+            note(f"{size}, cut at {seconds} s: the last words are words that are said", len(extra) <= 1,
+                 f"{len(words)} words, {len(extra)} at the end not in the longer cut" + (f": {detail}" if extra else ""))
+            record.append({"setting": size, "seconds": seconds, "words": len(words), "not_said": [word["w"] for word in extra]})
+    core.write_json(out / "tail.json", record)
     shutil.rmtree(work, ignore_errors=True)
     return finish()
 
@@ -432,8 +481,13 @@ def main() -> int:
     six = sub.add_parser("titles")
     six.add_argument("--engines", default="builtin,remotion,hyperframes")
     six.add_argument("--out", default="field-out")
+    seven = sub.add_parser("tail")
+    seven.add_argument("source")
+    seven.add_argument("--lengths", default="52,54,56,58,60,62,64")
+    seven.add_argument("--whisper", default="base,small")
+    seven.add_argument("--out", default="field-out")
     args = parser.parse_args()
-    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts, "titles": titles}[args.command](args)
+    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts, "titles": titles, "tail": tail}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -91,7 +91,9 @@ def main() -> int:
     note("the marks are still there after closing the app", again.count('text="Keep"') == 1 and "Try with a sample" not in again)
     shot(out / "android-3-reopened.png")
     crashed = adb("logcat", "-d", "-b", "crash")
-    note("no crash was logged", APP not in crashed, crashed.strip()[-200:])
+    others = sorted(set(re.findall(r"Process: ([\w.:]+)", crashed)) - {APP})
+    note("no crash of this app was logged", APP not in crashed,
+         f"another program in the emulator crashed: {', '.join(others)}" if others else crashed.strip()[-200:])
     failed = [name for name, ok in notes if not ok]
     print(f"RESULT {len(notes) - len(failed)}/{len(notes)} passed")
     return 1 if failed else 0
