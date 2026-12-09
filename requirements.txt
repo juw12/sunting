@@ -2,3 +2,4 @@ numpy
 opencv-python
 faster-whisper
 yt-dlp
+certifi

@@ -95,8 +95,16 @@ def realtime_gamma(path: Path) -> str:
             return ""
 
 
-def transform_for(gamma: str, transfer: str = "") -> str:
-    """Which input transform a clip needs before grading."""
+TRANSFORM_IDS = ("rec709", "slog2", "slog3", "hlg", "applelog")
+
+
+def transform_for(gamma: str, transfer: str = "", primaries: str = "", vcodec: str = "", make: str = "") -> str:
+    """Which input transform a clip needs before grading.
+
+    Sony clips say it in the sidecar's gamma. iPhone clips say it in the stream's colour tags: HDR video is
+    HLG in BT.2020 (Dolby Vision 8.4 rides on top of it). Apple Log has no transfer tag of its own, so it is
+    inferred: an Apple ProRes clip in BT.2020 that is not HLG or PQ. The Footage page lets you correct it.
+    """
     text = (gamma or "").lower()
     if "s-log2" in text or "slog2" in text:
         return "slog2"
@@ -104,6 +112,8 @@ def transform_for(gamma: str, transfer: str = "") -> str:
         return "slog3"
     if "hlg" in text or transfer == "arib-std-b67":
         return "hlg"
+    if (make or "").lower() == "apple" and vcodec == "prores" and primaries == "bt2020" and transfer != "smpte2084":
+        return "applelog"
     return "rec709"
 
 
@@ -122,6 +132,8 @@ def describe(path: Path) -> dict:
         raise ValueError(f"no video stream in {path.name}")
     side = read_sidecar(path)
     gamma = side.get("gamma", "") or (realtime_gamma(path) if side.get("camera") else "")
+    transfer = info.get("transfer", "")
+    phone = (info.get("make", "") or "").lower() == "apple"
     return {
         "id": clip_id(path),
         "name": path.name,
@@ -135,15 +147,25 @@ def describe(path: Path) -> dict:
         "has_audio": info["has_audio"],
         "created": side.get("created") or info["created"]
         or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(path.stat().st_mtime)),
-        "camera": side.get("camera", ""),
+        "camera": side.get("camera") or info.get("model", ""),
         "gamma": gamma,
-        "primaries": side.get("primaries", ""),
-        "transform": transform_for(gamma, info.get("transfer", "")),
+        # A phone has no sidecar: its colour space is what the stream says. A Sony clip keeps the sidecar's.
+        "primaries": side.get("primaries", "") or (info.get("primaries", "") if phone else ""),
+        "transform": transform_for(gamma, transfer, info.get("primaries", ""), info["vcodec"], info.get("make", "")),
+        "hdr": transfer in ("arib-std-b67", "smpte2084"),
+        "portrait": info["height"] > info["width"],
+        "variable": bool(info.get("variable")),
+        "steady": info.get("steady", ""),
     }
 
 
 def make_proxy(clip: dict, folder: Path) -> None:
-    """A small H.264 copy for fast analysis and preview, one thumbnail and a 16 kHz mono WAV."""
+    """A small H.264 copy for fast analysis and preview, one thumbnail and a 16 kHz mono WAV.
+
+    The proxy has a constant frame rate (phones record a variable one), is upright (ffmpeg applies the
+    phone's rotation), holds the first picture and sound track only (phones add data tracks) and carries
+    none of the source's tags, so where a clip was shot never travels into a render.
+    """
     proxy = folder / "proxies" / f"{clip['id']}.mp4"
     thumb = folder / "thumbs" / f"{clip['id']}.jpg"
     wav = folder / "audio" / f"{clip['id']}.wav"
@@ -154,7 +176,8 @@ def make_proxy(clip: dict, folder: Path) -> None:
         core.ffmpeg(
             [
                 "-i", clip["path"],
-                "-vf", f"scale=-2:{PROXY_HEIGHT}",
+                "-map", "0:v:0", "-map", "0:a:0?", "-dn", "-sn", "-map_metadata", "-1", "-map_chapters", "-1",
+                "-vf", f"scale=-2:{PROXY_HEIGHT}" + (f",fps={clip['steady']}" if clip.get("steady") else ""),
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-pix_fmt", "yuv420p",
                 "-g", "12", *audio, "-movflags", "+faststart", str(proxy),
             ]

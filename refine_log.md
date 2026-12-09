@@ -196,6 +196,34 @@ v5 scores lower than v4 on the absolute scale: 6.73, 6.90 and 7.00 on three runs
 - Not shown by this check: a retake said in other words (the second take is the same sound), a shot spoiled by a camera (the two were made with filters), more than one talk, a card of many days.
 - Footage artifacts of the three runs deleted. The contact sheet downloaded to this PC was deleted after one look.
 
+### Round 8 - an app with its own window (0.6.0, made on the MacBook Pro, not pushed)
+
+Asked (Juwen, 2026-12-09, on the Mac): "make it an app, not local file, hone for this".
+
+- Assumed: "an app, not local file" means a program that is opened like any other (its own window and icon, no terminal, no browser tab, no Python to install), not a zip of source files with a launcher. The editor stays local: the footage does not leave the computer.
+- Assumed: the window is the system's own web view (pywebview) around the same local editor, and the packed program is made with PyInstaller with ffmpeg inside. A rewrite in a native toolkit would be a new product.
+- Assumed: version 0.6.0.
+- `sunting/desktop.py`: `python -m sunting app` opens the editor in its own window on a free port; closing the window stops the editor; 'choose a folder' is the window's own system dialog (inside a packed app there is no second Python for the tkinter one); what the editor prints goes to `sunting-app.log` in the data folder.
+- `scripts/build_app.py`: Sunting.app (467 MB with Python, OpenCV, Whisper's runtime and ffmpeg; 186 MB as a .dmg) on a Mac, `Sunting\Sunting.exe` on Windows. Ad-hoc signed only.
+- The window's smoke test could not ask the page what it shows: the page's content policy refuses injected script. The proof is taken on the server's side instead (only the page's own script knows the run's token).
+- Checked on the Intel MacBook Pro (macOS 15.8.3, Python 3.14): the packed app started with an empty environment and a new data folder, drew the page in its window, found its packed ffmpeg and closed (smoke test); then, driven through its own editor: sample clips in 61 s, speech heard on 3 clips, 16 cuts planned, a 29.92 s 540x960 preview with 11 captions rendered in 199 s. Unit tests: 65 (60 of 0.5.2 plus 5 for the app).
+- Found on the way: speech recognition failed on this Mac for want of onnxruntime (now optional), and the model mirror failed on certificates inside the packed app (now retried with certifi's list).
+- Not done: the app is not built in CI and not on a release (the Mac's push account cannot change workflow files or push here); not built or opened on Windows or on an Apple-silicon Mac; not signed with a developer certificate or notarised; the walk-through (`tests/ui_flow.py`) was not run on this branch; nobody clicked through the window by hand; no council score (self-judged: no criterion of the frozen rubric moves, the score stays where round 7 left it).
+- Next: `release.yml` builds `Sunting-macOS.dmg` (macos-latest and an Intel runner) and `Sunting-Windows-Setup.exe` (windows-latest) with `scripts/build_app.py`, starts each with `SUNTING_WINDOW_TEST`, and the README's Four versions table points at them instead of the zips.
+
+### Round 9 - iPhone 15 Pro footage, on the public code (0.7.0, MacBook Pro)
+
+Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro". First built on 8 Dec on the old private history (branch mac-first-run, never pushed, and not pushable after the history was squashed). Done again here on top of public main.
+
+- Assumed: "receive iPhone 15 Pro" means the editor reads video files recorded by an iPhone 15 Pro next to camera clips, not a phone app and not a wireless transfer.
+- Assumed: Apple Log is inferred (Apple + ProRes + BT.2020 + no HDR tag), because no tag for it could be confirmed; the Footage page has a per-clip 'shot in' picker to correct it.
+- Assumed: the source's tags (place, phone name) are private and never copied to proxies or renders.
+- Assumed: a proxy is conformed to the nearest standard frame rate only when the clip's rate is variable; camera clips are untouched. A phone's colour space is read from the stream; a Sony clip keeps the sidecar's.
+- HDR needed no new transform: an iPhone's HDR video is HLG in BT.2020, which `sunting/color.py` already converts exactly. Apple Log is one more decode function there (Apple's published curve) with the BT.2020 matrix.
+- Checked on the Intel MacBook Pro (macOS 15.8.3, Python 3.14, ffmpeg 9.1): 79 unit tests (65 + 14 in `tests/test_iphone.py`); walk-through 42 of 42 and the phone Footage page 8 of 8 (`tests/ui_phone.py`), both in Chrome.
+- Not shown: no clip from a real iPhone 15 Pro has gone through the editor. The test clips are test patterns carrying the phone's file properties; how real HDR and Apple Log footage looks is unchecked, and so is whether real Apple Log files are tagged the way the inference expects.
+- No council score; self-judged, no criterion of the frozen rubric moves (it has none for which cameras are read).
+
 ## Security
 
 `secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree and on the 0.5.1 tree. `secure.py settings`: ok.

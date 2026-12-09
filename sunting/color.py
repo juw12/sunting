@@ -25,7 +25,7 @@ PRIMARIES = {
     "s-gamut": [(0.730, 0.280), (0.140, 0.855), (0.100, -0.050)],  # S-Gamut and S-Gamut3 share primaries
     "s-gamut3.cine": [(0.766, 0.275), (0.225, 0.800), (0.089, -0.087)],
 }
-DEFAULT_GAMUT = {"slog2": "s-gamut", "slog3": "s-gamut3.cine", "hlg": "bt2020"}
+DEFAULT_GAMUT = {"slog2": "s-gamut", "slog3": "s-gamut3.cine", "hlg": "bt2020", "applelog": "bt2020"}
 HLG_REFERENCE_WHITE = 0.2649626  # scene light at 75 % HLG signal: a 100 % white card (BT.2408)
 KNEE = 0.5  # display-linear level where the highlight shoulder starts
 
@@ -64,7 +64,19 @@ def hlg_to_linear(code: np.ndarray) -> np.ndarray:
     return scene / HLG_REFERENCE_WHITE
 
 
-DECODE = {"slog2": slog2_to_linear, "slog3": slog3_to_linear, "hlg": hlg_to_linear}
+def applelog_to_linear(code: np.ndarray) -> np.ndarray:
+    """Apple Log (iPhone 15 Pro, ProRes) on video levels to reflectance (0.18 = middle grey).
+
+    The curve and its constants are from Apple's "Apple Log Profile White Paper" (September 2023).
+    """
+    signal = np.clip((np.asarray(code, dtype=float) * 1023.0 - 64.0) / 876.0, 0.0, None)
+    r0, rt, c, beta, gamma, delta = -0.05641088, 0.01, 47.28711236, 0.00964052, 0.08550479, 0.69336945
+    knee = c * (rt - r0) ** 2
+    light = np.where(signal >= knee, 2.0 ** ((signal - delta) / gamma) - beta, np.sqrt(signal / c) + r0)
+    return np.clip(light, 0.0, None)
+
+
+DECODE = {"slog2": slog2_to_linear, "slog3": slog3_to_linear, "hlg": hlg_to_linear, "applelog": applelog_to_linear}
 
 
 def shoulder(light: np.ndarray) -> np.ndarray:

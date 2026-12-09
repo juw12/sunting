@@ -1,0 +1,123 @@
+"""Sunting as a program of its own: the editor in its own window, with no browser tab and no terminal.
+
+    python -m sunting app            # needs pywebview
+    Sunting.app / Sunting.exe        # the same, packed with Python by scripts/build_app.py
+
+The editor is still the local server (127.0.0.1, a free port, a token for this run); the window is the only
+thing that talks to it, and closing the window stops it. Nothing leaves the computer.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import __version__, core, doctor, server
+
+TITLE = "Sunting"
+MEDIA = ("Media (*.mp3;*.wav;*.m4a;*.flac;*.mp4;*.mov;*.mkv;*.cube)", "All files (*.*)")
+
+
+def packed() -> bool:
+    """True inside Sunting.app / Sunting.exe, false when run from the source."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def use_packed_tools() -> str:
+    """Put the ffmpeg that was packed into the app (if any) in front of the one on PATH."""
+    folder = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "bin"
+    if not folder.is_dir():
+        return ""
+    os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
+    return str(folder)
+
+
+def keep_a_log() -> Path:
+    """A packed app has no terminal: what the editor prints goes to a file in its data folder."""
+    target = core.data_root() / "sunting-app.log"
+    if packed():
+        stream = open(target, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - open for the app's whole life
+        sys.stdout = sys.stderr = stream
+    return target
+
+
+def choose(window, kind: str) -> str:
+    """The system's own 'choose a folder / file' window, owned by the app's window."""
+    import webview
+
+    kinds = getattr(webview, "FileDialog", None)
+    if kind == "folder":
+        picked = window.create_file_dialog(kinds.FOLDER if kinds else webview.FOLDER_DIALOG)
+    else:
+        picked = window.create_file_dialog(kinds.OPEN if kinds else webview.OPEN_DIALOG, file_types=MEDIA)
+    if not picked:
+        return ""
+    return str(picked if isinstance(picked, str) else picked[0])
+
+
+def window_report(window, target: str, wait: float = 60.0) -> dict:
+    """What the window really shows, written to a file, then the window is closed (the app's own smoke test)."""
+    # The page's strict content policy refuses injected script, so the window is not asked what it shows.
+    # The proof is on the server's side: only the page's own script can call the editor with this run's token.
+    seen = {"version": __version__, "packed": packed(), "started": False, "ffmpeg": bool(doctor.check()["ffmpeg"])}
+    end = time.time() + wait
+    while time.time() < end and not seen["started"]:
+        calls = list(server.PAGE_CALLS)
+        if any(path.startswith("/api/state") for path, _ in calls):
+            seen.update(started=True, page_calls=[path for path, _ in calls], browser=calls[0][1])
+        time.sleep(0.5)
+    try:
+        seen["address"] = window.get_current_url() or ""
+    except Exception as error:  # some window kinds cannot say
+        seen["address"] = f"unknown ({error})"[:120]
+    core.write_json(target, seen)
+    window.destroy()
+    return seen
+
+
+def run(report: str = "") -> int:
+    """Open the editor in its own window and stay until it is closed."""
+    try:
+        import webview
+    except ImportError:
+        print("The app window needs pywebview:  pip install pywebview   (opening the browser instead)", flush=True)
+        return server.serve(8787, True)
+    log = keep_a_log()
+    tools = use_packed_tools()
+    web = server.make_server(0)  # this computer only, any free port
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{web.server_address[1]}/"
+    print(f"Sunting {__version__} app window on {address} (packed: {packed()}, tools: {tools or 'PATH'}, log: {log})", flush=True)
+    window = webview.create_window(TITLE, address, width=1440, height=900, min_size=(390, 600), background_color="#0E0E0E")
+    server.PICKER = lambda kind: choose(window, kind)
+
+    def after_start() -> None:
+        if not doctor.check()["ready"]:
+            try:
+                doctor.fetch_ffmpeg(print)
+            except Exception as error:  # no network, or a system with no download: the page says ffmpeg is missing
+                print(f"ffmpeg could not be fetched: {error}", flush=True)
+        if report:
+            print("window report:", json.dumps(window_report(window, report)), flush=True)
+
+    store = core.data_root() / "window"
+    store.mkdir(parents=True, exist_ok=True)
+    try:
+        webview.start(after_start, private_mode=False, storage_path=str(store))
+    finally:
+        server.PICKER = None
+        web.shutdown()
+        web.server_close()
+    return 0
+
+
+def main() -> int:
+    """Entry of the packed app. SUNTING_WINDOW_TEST=<file> writes what the window shows there and closes."""
+    import multiprocessing
+
+    multiprocessing.freeze_support()
+    return run(os.environ.get("SUNTING_WINDOW_TEST", ""))

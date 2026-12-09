@@ -51,6 +51,7 @@ def render_segment(project: dict, beat: dict, edl: dict, style: dict, mode: str,
     encode = [
         "-c:v", "libx264", "-preset", "veryfast" if mode == "preview" else "medium",
         "-crf", "23" if mode == "preview" else "16", "-pix_fmt", "yuv420p",
+        "-map_metadata", "-1", "-map_chapters", "-1",  # a phone clip carries where it was shot; a render must not
         "-frames:v", str(count), "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-t", f"{length:.3f}", str(target),
     ]
     if beat["type"] == "card":
@@ -431,7 +432,7 @@ def render(project: dict, style: dict, job: core.Job, mode: str = "preview", eng
     job.update(0.97, "writing the file")
     core.ffmpeg(
         ["-i", "picture.mp4", "-i", "sound.m4a", "-map", "0:v", "-map", "1:a", "-c", "copy",
-         "-movflags", "+faststart", "-t", f"{total:.3f}", str(target)],
+         "-map_metadata", "-1", "-movflags", "+faststart", "-t", f"{total:.3f}", str(target)],
         cwd=work,
     )
     made = core.media_info(target)

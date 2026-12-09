@@ -1,0 +1,115 @@
+"""Sunting as a program with its own window (sunting.desktop). Run: python -m pytest
+
+The window itself needs a screen, so these tests stand a fake window in for pywebview. The real window is
+checked by starting the app with SUNTING_WINDOW_TEST=<file>, which writes what happened and closes it.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import types
+import urllib.request
+
+from sunting import core, desktop, server
+from test_sunting import ask
+
+
+class FakeWindow:
+    def __init__(self, picked=None):
+        self.picked, self.asked, self.closed = picked, [], False
+
+    def create_file_dialog(self, kind, file_types=()):
+        self.asked.append((kind, file_types))
+        return self.picked
+
+    def get_current_url(self):
+        return "http://127.0.0.1:1/"
+
+    def destroy(self):
+        self.closed = True
+
+
+def fake_webview(monkeypatch, started):
+    """A pywebview that opens no window: start() loads the page like a browser would, then runs the callback."""
+    module = types.ModuleType("webview")
+    module.FOLDER_DIALOG, module.OPEN_DIALOG = 20, 10
+    made = {}
+
+    def create_window(title, url, **options):
+        made.update(title=title, url=url, options=options, window=FakeWindow())
+        return made["window"]
+
+    def start(func=None, **options):
+        made["start"] = options
+        page = urllib.request.urlopen(made["url"], timeout=10).read().decode()
+        token = page.split('name="sunting-token" content="')[1].split('"')[0]
+        request = urllib.request.Request(made["url"] + "api/state", headers={"X-Sunting-Token": token, "User-Agent": "test window"})
+        started.append(json.loads(urllib.request.urlopen(request, timeout=10).read())["version"])
+        if func:
+            func()
+
+    module.create_window, module.start = create_window, start
+    monkeypatch.setitem(sys.modules, "webview", module)
+    return made
+
+
+def test_app_window_opens_the_editor_and_stops_it_when_closed(home, monkeypatch, tmp_path):
+    started = []
+    made = fake_webview(monkeypatch, started)
+    monkeypatch.setattr(desktop.doctor, "check", lambda: {"ready": True, "ffmpeg": "ffmpeg"})
+    report = tmp_path / "window.json"
+    assert desktop.run(str(report)) == 0
+    assert made["title"] == "Sunting" and made["url"].startswith("http://127.0.0.1:")  # this computer only
+    assert made["start"]["private_mode"] is False  # the window keeps its settings between starts
+    seen = core.read_json(report)
+    assert seen["started"] is True and "/api/state" in seen["page_calls"] and seen["browser"] == "test window"
+    assert made["window"].closed  # the smoke test closes its window
+    assert server.PICKER is None
+    try:  # the editor stopped with the window: nothing answers on its port any more
+        urllib.request.urlopen(made["url"], timeout=2)
+        raise AssertionError("the editor is still running")
+    except OSError:
+        pass
+
+
+def test_choosing_a_folder_uses_the_windows_own_dialog(monkeypatch):
+    module = types.ModuleType("webview")
+    module.FOLDER_DIALOG, module.OPEN_DIALOG = 20, 10
+    monkeypatch.setitem(sys.modules, "webview", module)
+    window = FakeWindow(picked=("/Volumes/CARD/DCIM",))
+    assert desktop.choose(window, "folder") == "/Volumes/CARD/DCIM"
+    assert window.asked[0][0] == 20
+    assert desktop.choose(FakeWindow(picked=None), "file") == ""  # cancelled
+    assert desktop.choose(FakeWindow(picked="/music/song.mp3"), "file") == "/music/song.mp3"
+
+
+def test_the_page_asks_the_app_window_for_a_folder(planned, monkeypatch):
+    """Inside the packed app there is no second Python for a tkinter dialog: the server must use the window's."""
+    web = server.make_server(0)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    monkeypatch.setattr(server, "PICKER", lambda kind: f"/picked/{kind}")
+    try:
+        reply, payload = ask(web.server_address[1], "POST", "/api/pick/folder", body={})
+        assert reply.status == 200 and json.loads(payload)["path"] == "/picked/folder"
+    finally:
+        web.shutdown()
+        web.server_close()
+
+
+def test_without_pywebview_the_app_opens_in_the_browser(monkeypatch):
+    monkeypatch.setitem(sys.modules, "webview", None)  # import webview now fails
+    opened = []
+    monkeypatch.setattr(server, "serve", lambda port, browser: opened.append((port, browser)) or 0)
+    assert desktop.run() == 0 and opened == [(8787, True)]
+
+
+def test_packed_ffmpeg_comes_first(monkeypatch, tmp_path):
+    (tmp_path / "bin").mkdir()
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    assert desktop.use_packed_tools() == str(tmp_path / "bin")
+    import os
+
+    assert os.environ["PATH"].split(os.pathsep)[0] == str(tmp_path / "bin")

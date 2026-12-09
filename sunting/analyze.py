@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import wave
@@ -142,7 +143,10 @@ def transcribe(wav: str, size: str, language: str | None = None) -> dict | None:
         raw = handle.readframes(handle.getnframes())
         length = handle.getnframes() / float(handle.getframerate() or 16000)
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-    segments, info = model.transcribe(audio, word_timestamps=True, vad_filter=True, language=language or None)
+    # The voice filter needs onnxruntime, which has no build for every computer (an Intel Mac on a new Python
+    # has none). Without it the whole clip is transcribed instead of only the parts with a voice.
+    voice_filter = importlib.util.find_spec("onnxruntime") is not None
+    segments, info = model.transcribe(audio, word_timestamps=True, vad_filter=voice_filter, language=language or None)
     words = [
         {"s": round(w.start, 2), "e": round(w.end, 2), "w": w.word.strip(), "p": round(w.probability, 2)}
         for segment in segments

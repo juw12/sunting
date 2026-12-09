@@ -46,7 +46,8 @@ def project_view(project: dict) -> dict:
     """What the page needs: clips without disk paths, the edit, its length, the renders."""
     clips = [
         {key: clip.get(key) for key in ("id", "name", "duration", "width", "height", "fps", "camera", "gamma", "transform",
-                                        "kind", "score", "text", "transcribed", "created", "has_audio")}
+                                        "kind", "score", "text", "transcribed", "created", "has_audio", "hdr",
+                                        "portrait", "variable")}
         for clip in project["clips"]
     ]
     shots = [c["score"] for c in clips if c["kind"] != "talk" and c["score"] is not None]
@@ -137,8 +138,14 @@ def clean_edl(project: dict, data: dict) -> dict:
     return edl
 
 
+PAGE_CALLS: list[tuple[str, str]] = []  # the last calls the page made with the right token
+PICKER = None  # the app window sets this to its own 'choose' window (sunting.desktop)
+
+
 def pick(kind: str) -> str:
     """A native 'choose folder / file' window (the browser cannot hand over a real path)."""
+    if PICKER:
+        return PICKER(kind)
     ask = "askdirectory(title='Folder with your camera clips')" if kind == "folder" else \
           "askopenfilename(title='Choose a file', filetypes=[('Media', '*.mp3 *.wav *.m4a *.flac *.mp4 *.mov *.mkv *.cube'), ('All', '*.*')])"
     code = ("import tkinter, tkinter.filedialog as d; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True); "
@@ -242,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/media/") and self.command in ("GET", "HEAD"):
                 return self.media(path)
             if path.startswith("/api/"):
+                # Only the page's own script knows the token, so a call here means the page is drawn and running.
+                PAGE_CALLS.append((path, self.headers.get("User-Agent", "")[:160]))
+                del PAGE_CALLS[:-20]
                 return self.api(path[5:].strip("/").split("/"), query)
             raise ApiError(404, "not found")
         except ApiError as error:
@@ -462,6 +472,18 @@ class Handler(BaseHTTPRequestHandler):
             changed = phone.apply_notes(project, notes)
             core.save_project(project)
             return self.send_json(dict(project_view(project), applied=changed))
+        if action == "transform":
+            # The colour a clip was shot in, corrected by hand (Apple Log is inferred, not tagged).
+            wanted = clean_text(data.get("transform"), 12)
+            clip = next((c for c in project["clips"] if c["id"] == clean_text(data.get("clip"), 20)), None)
+            if clip is None or wanted not in ingest.TRANSFORM_IDS:
+                raise ApiError(400, "unknown clip or colour")
+            clip["transform"] = wanted
+            if clip.get("thumb"):
+                Path(clip["thumb"]).unlink(missing_ok=True)
+            ingest.make_proxy(clip, core.project_dir(project_id))
+            core.save_project(project)
+            return self.send_json(project_view(project))
         if action == "rescan":
             job = prepare(project_id, listen_choice(data, project), clean_text(data.get("language"), 8))
             return self.send_json(job.public())
