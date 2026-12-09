@@ -117,6 +117,19 @@ def test_on_a_first_start_the_window_fetches_ffmpeg_and_the_page_follows(home, m
     assert desktop.doctor.FETCH["state"] == ""
 
 
+def test_the_window_report_waits_for_the_answer_to_the_pages_first_question(home, monkeypatch, tmp_path):
+    """Seen on GitHub's Windows machine (run 48411044038): the page had asked, the answer was still being worked
+    out (the first look at a new ffmpeg takes seconds), and the report wrote down that the page knew nothing."""
+    monkeypatch.setattr(desktop.doctor, "check", lambda: {"ready": True, "ffmpeg": "ffmpeg"})
+    monkeypatch.setattr(server, "PAGE_CALLS", [("/api/state", "test window")])
+    monkeypatch.setattr(server, "PAGE_TOLD", {})
+    threading.Timer(1.2, lambda: server.PAGE_TOLD.update(ready=True, fetch="")).start()
+    window = FakeWindow()
+    seen = desktop.window_report(window, str(tmp_path / "window.json"), first="fetched")
+    assert seen["started"] is True and seen["page_told"] == {"ready": True, "fetch": ""}
+    assert window.closed
+
+
 def test_choosing_a_folder_uses_the_windows_own_dialog(monkeypatch):
     module = types.ModuleType("webview")
     module.FOLDER_DIALOG, module.OPEN_DIALOG = 20, 10
