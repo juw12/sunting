@@ -219,7 +219,7 @@ def speech(args) -> int:
         band = f"rows {rows[0]}-{rows[-1]} of 180" if len(rows) else "nothing"
         note("the caption is drawn on the picture", 0.003 < float(changed.mean()) < 0.35, f"{float(changed.mean()):.2%} of the frame is caption, {band}")
     core.write_json(out / "speech.json", {"heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12], "render_seconds": record["seconds"],
-                                         "last_words": [[word["s"], word["e"], word["w"], word.get("p")] for word in words[-16:]], "left_out": heard.get("unsaid", [])})
+                                         "last_words": [[word["s"], word["e"], word["w"], word.get("p")] for word in words[-16:]], "left_out": heard.get("unsaid", []), "cut_off": heard.get("cut_off", [])})
     shutil.rmtree(work, ignore_errors=True)
     return finish()
 
@@ -253,10 +253,10 @@ def tail(args) -> int:
 
     lengths = [float(part) for part in args.lengths.split(",")]
     longer = max(lengths) + 25
-    truth = [plain(word["w"]) for word in spoken(heard(longer, "small"))]
-    truth = [word for word in truth if word]
+    reference = [word for word in spoken(heard(longer, "small")) if plain(word["w"])]
+    truth = [plain(word["w"]) for word in reference]
     note("the longer cut is heard", len(truth) > 40, f"{len(truth)} words in {longer:g} s with the careful setting")
-    record, left_out, wrongly = [], 0, []
+    record, left_out, wrongly, stopped, made_up, early = [], 0, [], 0, 0, []
     for size in args.whisper.split(","):
         for seconds in lengths:
             result = heard(seconds, size)
@@ -276,12 +276,29 @@ def tail(args) -> int:
                 gone = [plain(word["w"]) for word in unsaid if plain(word["w"])]
                 if any(truth[at : at + len(gone)] == gone for at in range(len(truth) - len(gone) + 1)):
                     wrongly.append(f"{size} at {seconds:g} s: {' '.join(word['w'] for word in unsaid)}")
+            ending = result.get("cut_off", [])
+            if ending:
+                stopped += len(ending)
+                print("cut off:", size, f"{seconds:g}", json.dumps([[word["s"], word["e"], word["w"], word.get("p")] for word in ending]), flush=True)
+                for word in ending:
+                    # the same word at the same place in the longer cut: it is said. Leaving it out is right only
+                    # when the cut stops on it (it ends in the last 0.35 s of the cut, or after it).
+                    same = [other for other in reference if plain(other["w"]) == plain(word["w"])
+                            and other["s"] < word["e"] + 0.2 and other["e"] > word["s"] - 0.2]
+                    if not same:
+                        made_up += 1
+                    elif all(other["e"] <= seconds - 0.35 for other in same):
+                        early.append(f"{size} at {seconds:g} s: {word['w']} {word['s']}-{word['e']}")
             # one word may be cut in half by the end of the clip and misheard
             note(f"{size}, cut at {seconds:g} s: the last words are words that are said", len(extra) <= 1,
                  f"{len(words)} words, {len(extra)} at the end not in the longer cut" + (f": {detail}" if extra else ""))
             record.append({"setting": size, "seconds": seconds, "words": len(words), "not_said": [word["w"] for word in extra],
-                           "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in unsaid]})
+                           "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in unsaid],
+                           "cut_off": [[word["s"], word["e"], word["w"], word.get("p")] for word in ending]})
     note("no words that are said were left out as made up", not wrongly, wrongly or f"{left_out} words left out in {len(record)} cuts")
+    note("a last word left out as cut off is a guess or a word the cut stops on", not early,
+         early or f"{stopped} words left out at the end of {len(record)} cuts: {made_up} are not said there in the longer cut, "
+                  f"{stopped - made_up} are words the cut stops on")
     core.write_json(out / "tail.json", record)
     shutil.rmtree(work, ignore_errors=True)
     return finish()

@@ -869,3 +869,55 @@ def test_a_made_up_ending_does_not_reach_the_transcript(tmp_path, monkeypatch):
     said = " ".join(segment["text"] for segment in result["segments"])
     assert said.endswith("used in research.") and "big part" not in said
     assert [word["w"] for word in result["unsaid"]] == MADE_UP
+
+
+# What the field run on GitHub heard when the same talk was cut in the middle of the word "understanding"
+# (run 48301729856): start, end, word, Whisper's own probability. The talk goes on "research, or understanding data".
+CUT_AT_60_2 = [(58.49, 58.73, "used", 1.0), (58.73, 58.83, "in", 1.0), (58.83, 59.31, "research", 0.77),
+               (59.31, 59.93, "for", 0.3), (59.93, 60.15, "scientists.", 0.0)]
+CUT_AT_60_2_CAREFUL = [(58.73, 58.83, "in", 0.99), (58.83, 59.19, "research", 0.93), (59.19, 59.93, "or", 0.76),
+                       (59.93, 60.19, "unders...", 0.27)]
+CUT_AT_60 = [(58.73, 58.83, "in", 0.99), (58.83, 59.19, "research", 0.93), (59.19, 59.99, "or", 0.6)]
+CUT_AT_62 = [(59.31, 59.91, "or", 0.06), (59.91, 60.39, "understanding", 0.88), (60.39, 60.71, "data", 0.86),
+             (60.71, 60.97, "from", 0.99), (60.97, 61.11, "our", 0.86), (61.11, 61.57, "spacecraft.", 0.92)]
+
+
+def sure(rows):
+    return [{"s": s, "e": e, "w": w, "p": p} for s, e, w, p in rows]
+
+
+def test_an_unsure_word_cut_by_the_end_of_the_recording_is_left_out():
+    assert analyze.cut_off(sure(CUT_AT_60_2), 60.2) == 2  # "for scientists."
+    assert analyze.cut_off(sure(CUT_AT_60_2_CAREFUL), 60.2) == 1  # "unders..."
+    # a sure word is kept even when the recording stops right on it
+    assert analyze.cut_off(sure(CUT_AT_60), 60.0) == 0
+    # an unsure word in the middle is kept, and so is an unsure last word followed by silence
+    assert analyze.cut_off(sure(CUT_AT_62), 62.0) == 0
+    assert analyze.cut_off(sure(CUT_AT_60_2), 61.0) == 0
+    assert analyze.cut_off([], 5.0) == 0
+
+
+def test_a_guessed_last_word_does_not_reach_the_transcript(tmp_path, monkeypatch):
+    import wave
+    from types import SimpleNamespace
+
+    heard = sure([(0.2, 0.5, "used", 1.0), (0.5, 0.7, "in", 1.0), (0.7, 1.2, "research", 0.77),
+                  (1.2, 1.75, "for", 0.3), (1.75, 1.97, "scientists.", 0.0)])
+
+    class Model:
+        def transcribe(self, audio, **options):
+            words = [SimpleNamespace(start=w["s"], end=w["e"], word=" " + w["w"], probability=w["p"]) for w in heard]
+            return [SimpleNamespace(words=words)], SimpleNamespace(language="en")
+
+    monkeypatch.setattr(analyze, "whisper_model", lambda size: Model())
+    wav = tmp_path / "talk.wav"
+    with wave.open(str(wav), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x00\x00" * 32000)  # two seconds: the recording stops 0.03 s after the last word
+    result = analyze.transcribe(str(wav), "base")
+    said = " ".join(segment["text"] for segment in result["segments"])
+    assert said.endswith("used in research") and "scientists" not in said
+    assert [word["w"] for word in result["cut_off"]] == ["for", "scientists."]
+    assert result["unsaid"] == []
