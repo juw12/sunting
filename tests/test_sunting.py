@@ -483,6 +483,10 @@ def test_scrubbing_with_the_look_shows_the_same_frame_the_slider_names(site, pla
     width, height = render.frame_size(planned["edl"], "preview")
     assert (streams["video"]["width"], streams["video"]["height"]) == (width, height)
     assert streams["audio"]["codec_name"] == "aac"  # the sound under the slider
+    shown = json.loads(ask(site, "GET", f"/api/project/{project_id}")[1])["clips"]
+    # the page is told which clips have sound; without this it never played any
+    assert [row["has_audio"] for row in shown] == [item["has_audio"] for item in planned["clips"]] and any(row["has_audio"] for row in shown)
+    assert not any("path" in row for row in shown)
     assert ask(site, "GET", f"/media/{project_id}/cuts/{made['file']}")[0].status == 200
     stamp = path.stat().st_mtime_ns
     assert json.loads(ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": beat["id"], "scrub": True})[1]) == made

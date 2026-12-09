@@ -46,7 +46,7 @@ def project_view(project: dict) -> dict:
     """What the page needs: clips without disk paths, the edit, its length, the renders."""
     clips = [
         {key: clip.get(key) for key in ("id", "name", "duration", "width", "height", "fps", "camera", "gamma", "transform",
-                                        "kind", "score", "text", "transcribed", "created")}
+                                        "kind", "score", "text", "transcribed", "created", "has_audio")}
         for clip in project["clips"]
     ]
     shots = [c["score"] for c in clips if c["kind"] != "talk" and c["score"] is not None]

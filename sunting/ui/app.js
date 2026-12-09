@@ -650,7 +650,11 @@ function scrubRow(video, beat, clip, index) {
       video.dataset.heard = String(frame);
       video.addEventListener("seeked", done, { once: true });
       video.currentTime = at;
-    }, 90)).catch(() => { video.muted = true; done(); });  // a browser may refuse sound before the first click
+    }, 90)).catch((error) => {  // a browser may refuse sound before the first click
+      video.muted = true;
+      video.dataset.heard = "refused: " + (error && error.name || "unknown");
+      done();
+    });
   };
   const show = async (frame) => {
     const mine = ++turn;

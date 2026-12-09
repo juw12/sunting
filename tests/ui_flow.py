@@ -232,6 +232,7 @@ with sync_playwright() as play:
                 break
         return got
 
+    target = int(slider.evaluate("(el) => Number(el.value)"))  # Undo drew the board again, so the slider is back on the cut's start
     page.locator("article.beat").nth(0).locator('button[data-scrub="look"]').click()
     graded = settled("/cuts/s")
     pressed = page.evaluate("() => [...document.querySelectorAll('button[data-scrub=\"look\"]')].map((b) => b.getAttribute('aria-pressed'))")
