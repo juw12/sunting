@@ -162,13 +162,19 @@ def test_sample_clips_do_not_need_a_voice_that_cannot_be_started(monkeypatch, tm
     """Found by the packed-program field check: with no PowerShell on PATH the sample clips stopped half made."""
     from sunting import demo
 
-    monkeypatch.setattr(demo, "powershell", lambda: str(tmp_path / "no-such-program.exe"))
-    assert demo.speak("hello", tmp_path / "voice.wav") is False  # the caller then uses tone bursts
-    monkeypatch.undo()
     import os
 
-    if os.name == "nt":
+    if os.name == "nt":  # the fault as it happened: a PowerShell that is not there is really started
+        monkeypatch.setattr(demo, "powershell", lambda: str(tmp_path / "no-such-program.exe"))
+        assert demo.speak("hello", tmp_path / "voice.wav") is False  # the caller then uses tone bursts
+        monkeypatch.undo()
         assert demo.powershell().lower().endswith("powershell.exe") and os.path.isabs(demo.powershell())
+
+    def cannot_start(words, **_):  # the same on every system: whichever voice program it is, it cannot be started
+        raise FileNotFoundError(words[0])
+
+    monkeypatch.setattr(demo.subprocess, "run", cannot_start)
+    assert demo.speak("hello", tmp_path / "voice.wav") is False
 
 
 def test_sample_clips_get_the_macs_own_voice(monkeypatch, tmp_path):
