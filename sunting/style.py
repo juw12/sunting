@@ -206,7 +206,8 @@ def preview_still(source: str, at: float, style: dict, transform: str = "rec709"
 # ---------------------------------------------------------------- Style Lab
 
 # How far apart two looks may be on each number before they count as fully different.
-MATCH_SPAN = {"contrast": 0.25, "saturation": 0.2, "warmth": 0.25, "black": 0.08, "white": 0.1, "mid": 0.2, "split": 0.15, "corners": 0.3}
+MATCH_SPAN = {"contrast": 0.25, "saturation": 0.2, "warmth": 0.25, "black": 0.08, "white": 0.1, "mid": 0.2, "split": 0.15, "corners": 0.3,
+              "colour": 0.08}
 
 
 def picture_numbers(small: np.ndarray) -> dict:
@@ -231,6 +232,16 @@ def picture_numbers(small: np.ndarray) -> dict:
     corners = np.concatenate([picture[:edge_y, :edge_x].ravel(), picture[:edge_y, -edge_x:].ravel(),
                               picture[-edge_y:, :edge_x].ravel(), picture[-edge_y:, -edge_x:].ravel()])
     centre = picture[tall * 3 // 10 : tall * 7 // 10, wide * 3 // 10 : wide * 7 // 10]
+    # How far the colours stand apart once the tint is taken away. A tint (warmth, warm highlights over cool
+    # shadows) moves every pixel of one brightness the same way, so the part of the colour that follows
+    # brightness is fitted and removed; what is left is what the saturation slider scales.
+    lab = cv2.cvtColor(np.ascontiguousarray(rgb[top : height - bottom, :, ::-1]), cv2.COLOR_BGR2Lab).reshape(-1, 3)
+    apart = 0.0
+    if lab[:, 0].std() > 1.0:
+        light = lab[:, 0] / 100
+        basis = np.stack([np.ones_like(light), light, light * light], axis=1)
+        left = lab[:, 1:] - basis @ np.linalg.lstsq(basis, lab[:, 1:], rcond=None)[0]
+        apart = float(np.sqrt((left ** 2).sum(axis=1).mean()) / 100)
     return {
         "black": float(levels[0]),
         "white": float(levels[6]),
@@ -242,6 +253,7 @@ def picture_numbers(small: np.ndarray) -> dict:
         "split": float(red_over_blue[bright].mean() - red_over_blue[dim].mean()) if bright.any() and dim.any() else 0.0,
         # a vignette: how bright the corners are against the middle (what is in the shot moves this too)
         "corners": float((corners.mean() + 0.02) / (centre.mean() + 0.02)),
+        "colour": apart,
         "bars": bars,
     }
 
@@ -459,7 +471,7 @@ def match(look: dict, clips: list[dict]) -> dict:
         raise ValueError("this style was not learned from a reference")
     yours = own_numbers(look, judge_clips(clips))
     return {
-        "reference": {key: reference[key] for key in MATCH_SPAN if key in reference},  # a style learned before 0.4.0 has five of the seven
+        "reference": {key: reference[key] for key in MATCH_SPAN if key in reference},  # a style learned before 0.4.0 has five of the nine
         "yours": yours,
         "score": match_score(reference, yours),
         "frames": len(judge_clips(clips)),
@@ -495,7 +507,12 @@ def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None
             best, best_score = merged(trial), score
         grade = trial["grade"]
         if not grade["mono"]:
-            grade["saturation"] = clamp(grade["saturation"] * ((reference["saturation"] + 0.02) / (yours["saturation"] + 0.02)) ** 0.8, 0.0, 1.6)
+            # The plain saturation number rises with any tint, so on quiet footage a warm look drove this slider
+            # down while warmth climbed (seen on S-Log3 clips: saturation 0.28 for a true 0.85). Colour apart
+            # from the tint does not, so it is used when the reference has it.
+            key = "colour" if "colour" in reference else "saturation"
+            floor = 0.005 if key == "colour" else 0.02
+            grade["saturation"] = clamp(grade["saturation"] * ((reference[key] + floor) / (yours[key] + floor)) ** 0.8, 0.0, 1.6)
         grade["contrast"] = clamp(grade["contrast"] + (reference["contrast"] - yours["contrast"]) * 0.7, 0.7, 1.4)
         grade["warmth"] = clamp(grade["warmth"] + (reference["warmth"] - yours["warmth"]) * 2.5, -1.0, 1.0)
         grade["fade"] = clamp(grade["fade"] + (reference["black"] - yours["black"]) * 0.8, 0.0, 0.15)

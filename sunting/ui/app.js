@@ -559,10 +559,10 @@ function matchPanel(look) {
     draw();
   });
   const rows = [["contrast", "Contrast"], ["saturation", "Colour"], ["warmth", "Warmth"], ["black", "Blacks"], ["white", "Whites"],
-    ["mid", "Brightness"], ["split", "Warm highlights, cool shadows"], ["corners", "Corners against the middle"]].filter(([key]) => !data || key in data.reference);
+    ["mid", "Brightness"], ["split", "Warm highlights, cool shadows"], ["corners", "Corners against the middle"], ["colour", "Colour apart from the tint"]].filter(([key]) => !data || key in data.reference);
   return h("div", { class: "panel stack", id: "match" },
     h("h3", {}, "How close is it to the reference?"),
-    h("p", { class: "muted" }, "Frames of the reference above frames of your own footage with this style on, and the numbers of both. The score compares numbers (contrast, colour, warmth, brightness, black and white level, warm highlights over cool shadows, dark corners), not taste."),
+    h("p", { class: "muted" }, "Frames of the reference above frames of your own footage with this style on, and the numbers of both. The score compares numbers (contrast, colour, warmth, brightness, black and white level, warm highlights over cool shadows, dark corners, colour apart from the tint), not taste."),
     refs ? h("div", { class: "refs" }, Array.from({ length: refs }, (_, index) =>
       h("img", { alt: `Reference frame ${index + 1}`, src: `/api/refstill/${look.id}/${index}?k=${token}` }))) : null,
     data && S.match.mine.length ? h("div", { class: "refs", id: "match-mine" }, S.match.mine.map((src, index) =>

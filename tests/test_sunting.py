@@ -338,10 +338,32 @@ def test_style_match_scores_numbers_and_tuning_never_makes_it_worse(project):
     assert before["clips"] == [clip["id"] for clip in clips]  # the frames shown under the reference are these clips
     with pytest.raises(ValueError):
         style.match(style.get_style("founder-pov"), project["clips"])
-    # a style learned before 0.4.0 has five numbers, not eight; it is still scored and matched
+    # a style learned before 0.4.0 has five numbers, not nine; it is still scored and matched
     older = dict(learned, measured={key: reference[key] for key in ("contrast", "saturation", "warmth", "black", "white")})
     assert set(style.match(older, project["clips"])["reference"]) == set(older["measured"])
     assert style.tune_to_reference(older, project["clips"], rounds=2)["match"]["score"] >= 0
+
+
+def test_colour_apart_from_the_tint_follows_saturation_and_not_a_tint():
+    import cv2
+
+    rng = np.random.default_rng(7)
+    patches = rng.uniform(0.15, 0.85, size=(9, 16, 3)).astype(np.float32)
+    plain = cv2.resize(patches, (160, 90), interpolation=cv2.INTER_NEAREST)  # BGR, 0 to 1
+    grey = plain @ np.array([0.0722, 0.7152, 0.2126], dtype=np.float32)
+
+    def numbers(picture):
+        return style.picture_numbers(np.clip(picture * 255, 0, 255).astype(np.uint8))
+
+    half = grey[:, :, None] + (plain - grey[:, :, None]) * 0.5                    # the saturation slider at one half
+    warm = half + np.array([-0.06, 0.0, 0.06], dtype=np.float32)                   # then a warm tint over everything
+    split = half + (grey[:, :, None] - 0.5) * np.array([-0.2, 0.0, 0.2], dtype=np.float32)  # warm highlights, cool shadows
+    base, halved, tinted, toned = numbers(plain), numbers(half), numbers(warm), numbers(split)
+    assert 0.4 < halved["colour"] / base["colour"] < 0.6          # half the saturation: about half the number
+    assert abs(tinted["colour"] / halved["colour"] - 1) < 0.1     # a tint does not move it
+    assert abs(toned["colour"] / halved["colour"] - 1) < 0.15     # nor does a tint that follows brightness
+    assert tinted["saturation"] > halved["saturation"] * 1.1      # the plain saturation number is fooled by the tint
+    assert tinted["warmth"] > halved["warmth"] + 0.1 and toned["split"] > halved["split"] + 0.05
 
 
 def test_a_known_look_comes_back_closer_than_no_look_at_all(project, tmp_path):
