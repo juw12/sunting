@@ -110,7 +110,11 @@ jobs:
           xcrun simctl list devices available | grep -E "iPhone" | head -n 3
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          xcrun simctl openurl "$device" https://juw12.github.io/sunting/
+          sleep 30
+          for attempt in 1 2 3 4 5 6; do
+            xcrun simctl openurl "$device" https://juw12.github.io/sunting/ && break
+            sleep 30
+          done
           sleep 40
           xcrun simctl io "$device" screenshot field-out/ios-safari-1.png
           sleep 20
@@ -244,6 +248,9 @@ jobs:
           python -m pip install -r requirements.txt
       - name: A link yt-dlp can always reach (Internet Archive, Creative Commons film)
         run: python scripts/field.py learn "https://archive.org/details/BigBuckBunny_124"
+      - name: The cut count, checked against ffmpeg's own scene detector
+        if: always()
+        run: python scripts/field.py cuts "https://archive.org/details/BigBuckBunny_124"
       # YouTube often refuses data-centre addresses, so this step may fail here and still work at home.
       - name: A YouTube link (Creative Commons film)
         if: always()

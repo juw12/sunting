@@ -45,6 +45,13 @@ with sync_playwright() as play:
     phone_like = dict(play.devices["iPhone 14"]) if browser.browser_type.name == "webkit" else {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
     context = browser.new_context(accept_downloads=True, **phone_like)
     print(f"browser: {browser.browser_type.name} {browser.version}, {phone_like['viewport']}", flush=True)
+    shares = browser.browser_type.name == "webkit"  # Safari hands the notes file to the share sheet
+    if shares:
+        context.add_init_script("""
+            window.sharedByTest = null;
+            navigator.canShare = (data) => Boolean(data && data.files && data.files.length);
+            navigator.share = async (data) => { window.sharedByTest = { name: data.files[0].name, text: await data.files[0].text() }; };
+        """)
     page = context.new_page()
     page.on("console", lambda m: problems.append(f"console {m.type}: {m.text[:300]}") if m.type == "error" else None)
     page.on("pageerror", lambda e: problems.append(f"pageerror: {str(e)[:400]}"))
@@ -85,11 +92,22 @@ with sync_playwright() as play:
     page.wait_for_selector("article.cut")
     note("marks survive closing and reopening the page", page.locator("#sum-good").inner_text() == "1" and page.locator("article.cut").nth(1).locator("textarea").input_value() == "start a bit later")
 
-    with page.expect_download() as waiting:
+    if shares:
         page.locator("#save").click()
-    saved = waiting.value
-    made = json.loads(Path(saved.path()).read_text(encoding="utf-8"))
-    note("Save notes writes a notes file", saved.suggested_filename == f"{sample['project']}-notes.json" and made["kind"] == "notes", saved.suggested_filename)
+        shared = None
+        for _ in range(40):
+            shared = page.evaluate("window.sharedByTest")
+            if shared:
+                break
+            page.wait_for_timeout(250)
+        made = json.loads(shared["text"]) if shared else {}
+        note("Save notes hands a notes file to the share sheet", bool(shared) and shared["name"] == f"{sample['project']}-notes.json" and made.get("kind") == "notes", shared and shared["name"])
+    else:
+        with page.expect_download() as waiting:
+            page.locator("#save").click()
+        saved = waiting.value
+        made = json.loads(Path(saved.path()).read_text(encoding="utf-8"))
+        note("Save notes writes a notes file", saved.suggested_filename == f"{sample['project']}-notes.json" and made["kind"] == "notes", saved.suggested_filename)
 
     # the notes go back onto a cut list shaped like the one the review file was made from
     beats = []

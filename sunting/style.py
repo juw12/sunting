@@ -210,7 +210,7 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
     fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
     total = capture.get(cv2.CAP_PROP_FRAME_COUNT) / fps if fps else 0
     hop = max(1, round(fps / 8))
-    cuts, last_cut, previous, index = [], 0.0, None, 0
+    cuts, last_cut, previous, index, changing = [], 0.0, None, 0, False
     luma, saturation, warmth, grain, bars = [], [], [], [], []
     while True:
         if not capture.grab():
@@ -227,8 +227,10 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
             hist = cv2.calcHist([hsv], [0, 1, 2], None, [8, 4, 8], [0, 180, 0, 256, 0, 256])
             cv2.normalize(hist, hist)
             if previous is not None:
-                same = cv2.compareHist(previous, hist, cv2.HISTCMP_CORREL)
-                if same < 0.55 and now - last_cut >= 0.25:
+                was_changing = changing
+                changing = cv2.compareHist(previous, hist, cv2.HISTCMP_CORREL) < 0.55
+                # a run of changing frames is one transition (a dissolve, a whip pan), not a cut on every frame
+                if changing and not was_changing and now - last_cut >= 0.25:
                     cuts.append(round(now, 2))
                     last_cut = now
             previous = hist
@@ -328,14 +330,26 @@ def learn(source: str, name: str, job: core.Job) -> dict:
             "retries": 2,
             "max_filesize": 400 * 1024 * 1024,
         }
-        try:
-            with yt_dlp.YoutubeDL(options) as loader:
-                info = loader.extract_info(source, download=True)
-                video = loader.prepare_filename(info)
-                title = name or info.get("title", "Reference")[:40]
-        except yt_dlp.utils.DownloadError as error:
-            reason = "this network blocks the site" if "proxy" in str(error).lower() or "timed out" in str(error).lower() else str(error)[-160:]
-            raise RuntimeError(f"Could not download the reference ({reason}). Download it another way and give the file path instead.") from error
+        # YouTube sometimes asks a plain request to sign in; its TV and Safari players are asked next
+        other_players = {"extractor_args": {"youtube": {"player_client": ["tv", "web_safari", "android_vr"]}}}
+        for attempt in ({}, other_players):
+            try:
+                with yt_dlp.YoutubeDL({**options, **attempt}) as loader:
+                    info = loader.extract_info(source, download=True)
+                    video = loader.prepare_filename(info)
+                    title = name or info.get("title", "Reference")[:40]
+                break
+            except yt_dlp.utils.DownloadError as error:
+                refused = "sign in" in str(error).lower() or "not a bot" in str(error).lower()
+                if refused and not attempt:
+                    continue
+                if refused:
+                    reason = "the site asked for a sign-in, which it does to some networks"
+                elif "proxy" in str(error).lower() or "timed out" in str(error).lower():
+                    reason = "this network blocks the site"
+                else:
+                    reason = str(error)[-160:]
+                raise RuntimeError(f"Could not download the reference ({reason}). Download it another way and give the file path instead.") from error
     else:
         video = source.strip().strip('"')
         if not Path(video).is_file():

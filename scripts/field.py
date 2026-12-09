@@ -3,6 +3,7 @@
     python scripts/field.py footage <folder> --camera ILCE-6400 --transform slog3 --out field-out
     python scripts/field.py speech <video file or link> --words nasa,science --out field-out
     python scripts/field.py learn <video link>
+    python scripts/field.py cuts <video link>
     python scripts/field.py drive <public Google Drive folder id> <folder> --limit 2   (needs: pip install gdown)
 
 Each command prints PASS / FAIL lines and a RESULT line, and exits 1 when a check failed.
@@ -199,6 +200,30 @@ def speech(args) -> int:
     return finish()
 
 
+def scene_changes(video: str) -> int:
+    """ffmpeg's own scene detector, as a second opinion on how many cuts a video has."""
+    done = subprocess.run([core.tool("ffmpeg"), "-hide_banner", "-i", video, "-an", "-vf", "select='gt(scene,0.3)',metadata=print:file=-", "-f", "null", "-"],
+                          capture_output=True, creationflags=core.NO_WINDOW)
+    return done.stdout.decode("utf-8", "replace").count("pts_time")
+
+
+def cuts(args) -> int:
+    """Download a video and count its cuts two ways: Sunting's measure and ffmpeg's scene detector."""
+    import yt_dlp
+
+    work = Path(tempfile.mkdtemp(prefix="sunting-field-"))
+    options = {"format": "bv*[height<=480][ext=mp4]/bv*[height<=480]/b[height<=480]/b", "outtmpl": str(work / "video.%(ext)s"), "noplaylist": True, "quiet": True, "no_warnings": True}
+    with yt_dlp.YoutubeDL(options) as loader:
+        video = loader.prepare_filename(loader.extract_info(args.link, download=True))
+    measured = style.measure(video)
+    second = scene_changes(video)
+    print(json.dumps({"sunting": measured["cuts"], "ffmpeg": second, "seconds": measured["seconds"], "shot_median": measured["shot_median"]}), flush=True)
+    close = second > 0 and 0.6 <= measured["cuts"] / second <= 1.67
+    note("the cut count agrees with ffmpeg's scene detector", close, f"Sunting {measured['cuts']}, ffmpeg {second}, over {measured['seconds']} s")
+    shutil.rmtree(work, ignore_errors=True)
+    return finish()
+
+
 def learn(args) -> int:
     before = {path.name for path in (core.data_root() / "refs").glob("*")} if (core.data_root() / "refs").exists() else set()
     try:
@@ -222,7 +247,7 @@ def drive(args) -> int:
 
     target = Path(args.folder)
     target.mkdir(parents=True, exist_ok=True)
-    listed = gdown.download_folder(id=args.id, skip_download=True, quiet=True, remaining_ok=True) or []
+    listed = gdown.download_folder(id=args.id, skip_download=True, quiet=True) or []
     names = {Path(item.path).name: item for item in listed}
     print(f"{len(listed)} files listed: {sorted(names)[:12]}", flush=True)
     videos = sorted(name for name in names if Path(name).suffix.lower() in ingest.VIDEO_EXT)[: args.limit]
@@ -253,12 +278,14 @@ def main() -> int:
     two.add_argument("--out", default="field-out")
     three = sub.add_parser("learn")
     three.add_argument("link")
+    five = sub.add_parser("cuts")
+    five.add_argument("link")
     four = sub.add_parser("drive")
     four.add_argument("id")
     four.add_argument("folder")
     four.add_argument("--limit", type=int, default=2)
     args = parser.parse_args()
-    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive}[args.command](args)
+    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts}[args.command](args)
 
 
 if __name__ == "__main__":
