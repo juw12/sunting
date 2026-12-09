@@ -115,9 +115,25 @@ def run(report: str = "") -> int:
     return 0
 
 
-def main() -> int:
-    """Entry of the packed app. SUNTING_WINDOW_TEST=<file> writes what the window shows there and closes."""
+def main(argv: list[str] | None = None) -> int:
+    """Entry of the packed app. Started by itself it opens the window. Started with words after its name it
+    is the command line (Sunting.exe doctor, Sunting.exe edit <folder>), and what that prints goes to the
+    app's log file, because a packed app has no terminal. SUNTING_WINDOW_TEST=<file> writes what the window
+    shows there and closes."""
     import multiprocessing
 
     multiprocessing.freeze_support()
+    words = [word for word in (sys.argv[1:] if argv is None else argv) if not word.startswith("-psn_")]
+    if words and words[0] != "app":
+        from .__main__ import main as command_line
+
+        log = keep_a_log()
+        tools = use_packed_tools()
+        print(f"Sunting {__version__} command: {' '.join(words)} (packed: {packed()}, tools: {tools or 'PATH'}, log: {log})", flush=True)
+        try:
+            code = command_line(words)
+        except SystemExit as stop:  # the command line's own way to say "wrong words"
+            code = stop.code if isinstance(stop.code, int) else 1
+        print(f"Sunting command ended with {code}", flush=True)
+        return code
     return run(os.environ.get("SUNTING_WINDOW_TEST", ""))

@@ -15,6 +15,7 @@ developer certificate: on another Mac, right-click the app and choose Open the f
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import os
 import plistlib
 import subprocess
@@ -25,6 +26,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from sunting import __version__  # noqa: E402
+
+# What ends up inside the program besides Sunting and Python. Their licence files are packed with them.
+PACKED = ["numpy", "opencv-python", "faster-whisper", "ctranslate2", "onnxruntime", "av", "tokenizers", "huggingface-hub",
+          "yt-dlp", "certifi", "pywebview", "pythonnet", "clr-loader", "bottle", "proxy-tools", "pyyaml", "tqdm"]
 
 
 def mac_icon(work: Path) -> Path:
@@ -66,7 +71,14 @@ def main() -> int:
         "--hidden-import", "certifi",
         "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "playwright",
         "--exclude-module", "PyInstaller",
+        "--add-data", f"{ROOT / 'LICENSE'}{os.pathsep}.",
     ]
+    for package in PACKED:  # each packed package keeps its own licence file next to it
+        try:
+            importlib.metadata.distribution(package)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+        options += ["--copy-metadata", package]
     if mac:
         options += ["--osx-bundle-identifier", "io.github.juw12.sunting"]
     if args.ffmpeg:

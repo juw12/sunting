@@ -113,3 +113,22 @@ def test_packed_ffmpeg_comes_first(monkeypatch, tmp_path):
     import os
 
     assert os.environ["PATH"].split(os.pathsep)[0] == str(tmp_path / "bin")
+
+
+def test_the_packed_program_is_also_the_command_line(home, monkeypatch, capsys):
+    """Sunting.exe doctor / Sunting.exe edit <folder>: words after the name go to the command line, no window."""
+    import sunting.__main__ as command_line
+
+    seen = []
+    monkeypatch.setattr(command_line.doctor, "report", lambda fix=False: seen.append(("doctor", fix)) or 0)
+    monkeypatch.setattr(desktop, "run", lambda report="": seen.append(("window", report)) or 0)
+    assert desktop.main(["doctor", "--fix"]) == 0 and seen == [("doctor", True)]
+    said = capsys.readouterr().out
+    assert "command: doctor --fix" in said and "ended with 0" in said
+    assert desktop.main(["no-such-command"]) == 2  # wrong words end the program, they do not open a window
+    assert seen == [("doctor", True)]
+    capsys.readouterr()
+    monkeypatch.delenv("SUNTING_WINDOW_TEST", raising=False)
+    for words in ([], ["app"], ["-psn_0_12345"]):  # by itself, or as macOS once started apps: the window
+        assert desktop.main(words) == 0
+    assert seen[1:] == [("window", "")] * 3
