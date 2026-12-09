@@ -117,9 +117,12 @@ def main() -> int:
     code, took = start(exe, [], {**environment, "SUNTING_WINDOW_TEST": str(report)}, 900)
     seen = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
     result.update(window=seen, window_seconds=took, window_log=log.new()[-1500:])
+    how = {"window": "", "reloaded": "; it had to be told to load the page a second time",
+           "browser": "; THE WINDOW STAYED EMPTY and the editor was opened in the browser instead"}.get(seen.get("window", ""), f"; window state '{seen.get('window')}'")
     note("started by itself it opens its window, and the window loads the editor",
-         seen.get("started") is True and any(call.startswith("/api/state") for call in seen.get("page_calls", [])),
-         f"{took} s; the window is {seen.get('browser', 'not seen')}")
+         seen.get("started") is True and any(call.startswith("/api/state") for call in seen.get("page_calls", []))
+         and seen.get("window") in ("window", "reloaded"),
+         f"{took} s; the window is {seen.get('browser', 'not seen')}{how}")
     note("it is the packed program, in the version of the source", seen.get("packed") is True and seen.get("version") == version(),
          f"packed {seen.get('packed')}, version {seen.get('version')} (source {version()})")
     fetched = sorted(path.name for path in (home / "bin").glob("ff*")) if (home / "bin").exists() else []

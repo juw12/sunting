@@ -1,7 +1,7 @@
 {
   "name": "sunting-android",
   "private": true,
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Wraps the Sunting phone page (../phone) as an Android app. Built in CI from the release tag.",
   "dependencies": {
     "@capacitor/android": "9.1.1",
