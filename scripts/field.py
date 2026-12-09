@@ -219,7 +219,8 @@ def speech(args) -> int:
         rows = np.flatnonzero(changed.any(axis=1))
         band = f"rows {rows[0]}-{rows[-1]} of 180" if len(rows) else "nothing"
         note("the caption is drawn on the picture", 0.003 < float(changed.mean()) < 0.35, f"{float(changed.mean()):.2%} of the frame is caption, {band}")
-    core.write_json(out / "speech.json", {"heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12], "render_seconds": record["seconds"],
+    core.write_json(out / "speech.json", {"setting": args.whisper, "heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12],
+                                         "last_captions": marks["captions"][-4:], "render_seconds": record["seconds"],
                                          "last_words": [[word["s"], word["e"], word["w"], word.get("p")] for word in words[-16:]], "left_out": heard.get("unsaid", []), "cut_off": heard.get("cut_off", [])})
     shutil.rmtree(work, ignore_errors=True)
     return finish()
@@ -234,7 +235,9 @@ def tail(args) -> int:
 
     The same recording is cut at several lengths, each cut stored the way a camera stores sound (AAC) and read back.
     What is said is taken from a longer cut heard with the careful setting: the last words of every short cut have
-    to be in it, and no words that are in it may have been left out as made up.
+    to be in it, and no words that are in it may have been left out as made up. The two whole-talk runs of the
+    steps before (--heard) are held against the same longer cut: they are other sound files than the cuts here,
+    and a made-up ending showed up in one of them and in none of the cuts.
     """
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -296,9 +299,28 @@ def tail(args) -> int:
             record.append({"setting": size, "seconds": seconds, "words": len(words), "not_said": [word["w"] for word in extra],
                            "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in unsaid],
                            "cut_off": [[word["s"], word["e"], word["w"], word.get("p")] for word in ending]})
-    note("no words that are said were left out as made up", not wrongly, wrongly or f"{left_out} words left out in {len(record)} cuts")
+    cuts = len(record)
+    for path in [part.strip() for part in (args.heard or "").split(",") if part.strip()]:
+        whole = json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).is_file() else None
+        if whole is None:
+            note(f"the whole talk ends on words that are said ({path})", False, "no result from the step before")
+            continue
+        rows = [row for row in whole.get("last_words", []) if plain(row[2])]
+        blocks = SequenceMatcher(None, [plain(row[2]) for row in rows], truth, autojunk=False).get_matching_blocks()
+        last = max((block.a + block.size for block in blocks if block.size >= 2), default=0)
+        extra = rows[last:]
+        gone = whole.get("left_out", []) + whole.get("cut_off", [])
+        note(f"the whole talk ends on words that are said ({whole.get('setting', 'base')})", len(extra) <= 1,
+             f"{whole.get('words')} words, {len(extra)} at the end not in the longer cut"
+             + (": " + "; ".join(f"{row[2]} {row[0]}-{row[1]} p{row[3]}" for row in extra) if extra else "")
+             + (f"; left out: {' '.join(word['w'] for word in gone)}" if gone else ""))
+        record.append({"setting": whole.get("setting", "base"), "seconds": "whole talk", "words": whole.get("words"),
+                       "not_said": [row[2] for row in extra],
+                       "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in whole.get("left_out", [])],
+                       "cut_off": [[word["s"], word["e"], word["w"], word.get("p")] for word in whole.get("cut_off", [])]})
+    note("no words that are said were left out as made up", not wrongly, wrongly or f"{left_out} words left out in {cuts} cuts")
     note("a last word left out as cut off is a guess or a word the cut stops on", not early,
-         early or f"{stopped} words left out at the end of {len(record)} cuts: {made_up} are not said there in the longer cut, "
+         early or f"{stopped} words left out at the end of {cuts} cuts: {made_up} are not said there in the longer cut, "
                   f"{stopped - made_up} are words the cut stops on")
     core.write_json(out / "tail.json", record)
     shutil.rmtree(work, ignore_errors=True)
@@ -733,6 +755,7 @@ def main() -> int:
     seven.add_argument("source")
     seven.add_argument("--lengths", default="52,54,56,58,59.4,59.6,59.8,60,60.2,60.4,62,64")
     seven.add_argument("--whisper", default="base,small")
+    seven.add_argument("--heard", default="", help="speech.json files of whole-talk runs to hold against the longer cut")
     seven.add_argument("--out", default="field-out")
     args = parser.parse_args()
     return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts, "titles": titles, "tail": tail, "card": card}[args.command](args)

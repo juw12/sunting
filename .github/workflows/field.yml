@@ -234,6 +234,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
           python -m pip install -r requirements.txt
+          grep -m1 'model name' /proc/cpuinfo
       - name: Transcribe, cut and caption
         run: >
           python scripts/field.py speech
@@ -249,6 +250,7 @@ jobs:
         run: >
           python scripts/field.py tail
           "https://commons.wikimedia.org/wiki/Special:FilePath/How_Can_I_Get_Involved_with_NASA_Science.webm"
+          --heard field-out/speech.json,field-out/careful/speech.json
           --out field-out/tail
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
