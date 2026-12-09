@@ -1,12 +1,13 @@
 """Pack Sunting with Python into a program: Sunting.app on a Mac, Sunting\\Sunting.exe on Windows.
 
     pip install pyinstaller pywebview
-    python scripts/build_app.py [--ffmpeg FOLDER] [--out FOLDER] [--dmg]
+    python scripts/build_app.py [--ffmpeg FOLDER] [--out FOLDER] [--dmg] [--zip]
 
 --ffmpeg FOLDER  a folder holding ffmpeg and ffprobe to pack inside the app, so it needs no download and no
                  Python on the computer that runs it. Without it the app fetches ffmpeg on its first start
                  (Windows) or uses the one on PATH.
 --dmg            on a Mac, also write Sunting-macOS.dmg next to the app.
+--zip            on Windows, also write Sunting-Windows-App.zip next to the folder (the release download).
 
 The build is for the kind of computer it runs on (an Intel Mac makes an Intel app). It is not signed with a
 developer certificate: on another Mac, right-click the app and choose Open the first time.
@@ -15,8 +16,10 @@ developer certificate: on another Mac, right-click the app and choose Open the f
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +28,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from sunting import __version__  # noqa: E402
+
+# What ends up inside the program besides Sunting and Python. Their licence files are packed with them.
+PACKED = ["numpy", "opencv-python", "faster-whisper", "ctranslate2", "onnxruntime", "av", "tokenizers", "huggingface-hub",
+          "yt-dlp", "certifi", "pywebview", "pythonnet", "clr-loader", "bottle", "proxy-tools", "pyyaml", "tqdm"]
 
 
 def mac_icon(work: Path) -> Path:
@@ -50,6 +57,7 @@ def main() -> int:
     parser.add_argument("--ffmpeg", default="", help="folder with ffmpeg and ffprobe to pack inside the app")
     parser.add_argument("--out", default=str(ROOT / "dist"))
     parser.add_argument("--dmg", action="store_true")
+    parser.add_argument("--zip", action="store_true")
     args = parser.parse_args()
     import PyInstaller.__main__
 
@@ -66,7 +74,14 @@ def main() -> int:
         "--hidden-import", "certifi",
         "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "playwright",
         "--exclude-module", "PyInstaller",
+        "--add-data", f"{ROOT / 'LICENSE'}{os.pathsep}.",
     ]
+    for package in PACKED:  # each packed package keeps its own licence file next to it
+        try:
+            importlib.metadata.distribution(package)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+        options += ["--copy-metadata", package]
     if mac:
         options += ["--osx-bundle-identifier", "io.github.juw12.sunting"]
     if args.ffmpeg:
@@ -94,6 +109,9 @@ def main() -> int:
             print(f"made {dmg}")
     else:
         print(f"made {out / 'Sunting'}")
+        if args.zip:
+            packed = shutil.make_archive(str(out / "Sunting-Windows-App"), "zip", out, "Sunting")
+            print(f"made {packed} ({Path(packed).stat().st_size // 1_000_000} MB)")
     return 0
 
 

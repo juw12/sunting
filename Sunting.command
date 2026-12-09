@@ -1,6 +1,6 @@
 #!/bin/bash
 # Opens Sunting in the browser on a Mac. Close this window to stop it.
-# Not run on a Mac yet (see README, Four versions). Needs Python 3.10+ and ffmpeg (brew install ffmpeg-full).
+# Run by automation on GitHub's Macs, not yet by a person (see README, Five versions). Needs Python 3.10+ and ffmpeg (brew install ffmpeg-full).
 cd "$(dirname "$0")" || exit 1
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Python 3 is not installed. Get it from python.org, then open this file again."

@@ -11,6 +11,7 @@ import sys
 import threading
 import types
 import urllib.request
+from pathlib import Path
 
 from sunting import core, desktop, server
 from test_sunting import ask
@@ -109,7 +110,88 @@ def test_packed_ffmpeg_comes_first(monkeypatch, tmp_path):
     (tmp_path / "bin").mkdir()
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setattr(core, "PACKED_TOOLS", "")
     assert desktop.use_packed_tools() == str(tmp_path / "bin")
     import os
 
     assert os.environ["PATH"].split(os.pathsep)[0] == str(tmp_path / "bin")
+    # Found by the packed-program field check on a Mac: an ffmpeg installed with Homebrew was used instead of
+    # the one packed inside, because on a Mac that folder is looked at before PATH.
+    name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    installed = tmp_path / "homebrew"
+    installed.mkdir()
+    for folder in (tmp_path / "bin", installed):
+        (folder / name).write_bytes(b"x")
+    monkeypatch.setattr(core, "MAC_FFMPEG", (str(installed),))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert core.tool("ffmpeg") == str(tmp_path / "bin" / name)
+    monkeypatch.setattr(core, "PACKED_TOOLS", "")  # not packed: the installed one, as before
+    monkeypatch.setenv("SUNTING_HOME", str(tmp_path / "empty-home"))
+    if os.name != "nt":
+        assert core.tool("ffmpeg") == str(installed / name)
+
+
+def test_the_packed_program_is_also_the_command_line(home, monkeypatch, capsys):
+    """Sunting.exe doctor / Sunting.exe edit <folder>: words after the name go to the command line, no window."""
+    import sunting.__main__ as command_line
+
+    seen = []
+    monkeypatch.setattr(command_line.doctor, "report", lambda fix=False: seen.append(("doctor", fix)) or 0)
+    monkeypatch.setattr(desktop, "run", lambda report="": seen.append(("window", report)) or 0)
+    assert desktop.main(["doctor", "--fix"]) == 0 and seen == [("doctor", True)]
+    said = capsys.readouterr().out
+    assert "command: doctor --fix" in said and "ended with 0" in said
+    assert desktop.main(["no-such-command"]) == 2  # wrong words end the program, they do not open a window
+    assert seen == [("doctor", True)]
+    capsys.readouterr()
+
+    def broken(fix=False):
+        raise FileNotFoundError("a tool is missing")
+
+    monkeypatch.setattr(command_line.doctor, "report", broken)
+    assert desktop.main(["doctor"]) == 1  # a fault ends the program with its story in the log, not in a box
+    told = capsys.readouterr()
+    assert "a tool is missing" in told.err and "ended with 1" in told.out
+    monkeypatch.delenv("SUNTING_WINDOW_TEST", raising=False)
+    for words in ([], ["app"], ["-psn_0_12345"]):  # by itself, or as macOS once started apps: the window
+        assert desktop.main(words) == 0
+    assert seen[1:] == [("window", "")] * 3
+
+
+def test_sample_clips_do_not_need_a_voice_that_cannot_be_started(monkeypatch, tmp_path):
+    """Found by the packed-program field check: with no PowerShell on PATH the sample clips stopped half made."""
+    from sunting import demo
+
+    import os
+
+    if os.name == "nt":  # the fault as it happened: a PowerShell that is not there is really started
+        monkeypatch.setattr(demo, "powershell", lambda: str(tmp_path / "no-such-program.exe"))
+        assert demo.speak("hello", tmp_path / "voice.wav") is False  # the caller then uses tone bursts
+        monkeypatch.undo()
+        assert demo.powershell().lower().endswith("powershell.exe") and os.path.isabs(demo.powershell())
+
+    def cannot_start(words, **_):  # the same on every system: whichever voice program it is, it cannot be started
+        raise FileNotFoundError(words[0])
+
+    monkeypatch.setattr(demo.subprocess, "run", cannot_start)
+    assert demo.speak("hello", tmp_path / "voice.wav") is False
+
+
+def test_sample_clips_get_the_macs_own_voice(monkeypatch, tmp_path):
+    """On a Mac the sample clips had tone bursts where the talk is, so the sample showed no talk cut and no caption."""
+    from sunting import demo
+
+    asked = []
+
+    def say(words, **_):
+        asked.append(words)
+        if len(asked) == 1:
+            Path(words[2]).write_bytes(b"RIFF" + bytes(4000))
+            return types.SimpleNamespace(returncode=0)
+        raise OSError("no voice on this Mac")
+
+    monkeypatch.setattr(demo.sys, "platform", "darwin")
+    monkeypatch.setattr(demo.subprocess, "run", say)
+    assert demo.speak("Day twelve.", tmp_path / "voice.wav") is True
+    assert asked[0][0] == "/usr/bin/say" and asked[0][-1] == "Day twelve." and "-o" in asked[0]
+    assert demo.speak("Day twelve.", tmp_path / "other.wav") is False  # then tone bursts, as before

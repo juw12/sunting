@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 - 2026-12-09
+
+The editor as a Windows program that needs no Python.
+
+- New download: `Sunting-Windows-App.zip` (156 MB; 404 MB and 371 files unzipped). Unzip it, open the `Sunting` folder, double-click `Sunting.exe`. Python and everything the editor is made of are inside, with the licence files of the packed packages. It is not signed, so Windows asks once (More info, Run anyway). It needs Edge WebView2, which is part of Windows 11, and it downloads ffmpeg (about 100 MB) on its first start, as the zip with the launcher does.
+- The release builds the program, unzips it, starts it and checks it before anything is published: 13 checks in `scripts/app_field.py`. The program is started with no Python on its PATH, by itself (the window loads the editor and closes: exit code 0) and with words after its name. On GitHub's Windows machine (run 48381947245): 13 of 13, the window loaded the editor in 6 s in Edge WebView2, and `doctor`, `demo` and `edit` went from sample clips to a 38 s video with picture and sound, with speech heard in 3 of 8 clips.
+- The packed program is also the command line: `Sunting.exe doctor`, `Sunting.exe demo`, `Sunting.exe edit <folder>`. A program with a window has no terminal, so what it says goes to `sunting-app.log` in the data folder.
+- Eleventh fault, found by that check on its first run (48373812941, 10 of 12): started from a short PATH, `demo` stopped half way because it could not start PowerShell for the voice, and the program then waited in an error box nobody could see until the check stopped it after 900 s. Now PowerShell is started by its full path, sample clips fall back to tones when no voice can be started, and a fault in a packed command is written to the log and ends the program with code 1.
+- Twelfth fault, found by the same check on a Mac (48379308135, 11 of 12): the packed app did not use the ffmpeg packed inside it when Homebrew's ffmpeg was installed, because on a Mac that folder was looked at first. The packed one now comes first, and the check names the ffmpeg in use. On GitHub's Apple-silicon Mac with Homebrew taken away for the check (48381947245): 13 of 13.
+- Sample clips on a Mac now use the Mac's own voice (`say`). Before, the talking clips had tones, so the sample showed no talk cut and no caption on a Mac.
+- Limits: the Windows program was checked on GitHub's Windows machine only, which has Python installed (the program was started without it on its PATH; a computer with no Python at all was not tried). Nobody clicked through the window. There is no Mac app on the release: the build on GitHub is for Apple silicon, it is not signed with a developer certificate, and whether Homebrew's ffmpeg may be passed on inside it was not checked. Remotion and HyperFrames titles still need Node.js. The editor itself is the one of 0.7.1, and three tests were added (84).
+
 ## 0.7.1 - 2026-12-09
 
 A short made-up ending is left out.
