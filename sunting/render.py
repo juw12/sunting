@@ -242,6 +242,8 @@ def render(project: dict, style: dict, job: core.Job, mode: str = "preview", eng
         picture_inputs = [*joined, "-i", str(overlay)]
         picture_graph = f"[1:v]fps={fps}[titles];[0:v][titles]overlay=0:0:format=auto:eof_action=pass[v]"
     else:
+        if not core.can_burn_titles():
+            raise core.ToolMissing(core.NO_LIBASS)
         write_ass(work / "overlay.ass", marks, style, width, height)
         picture_inputs = joined
         picture_graph = "[0:v]ass=overlay.ass[v]"

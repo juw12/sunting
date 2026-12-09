@@ -34,9 +34,9 @@ jobs:
           cache: pip
       - name: Install Sunting
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
-      - name: ffmpeg (macOS)
+      - name: ffmpeg (macOS, the full build with libass)
         if: runner.os == 'macOS'
-        run: brew install ffmpeg
+        run: brew install ffmpeg-full
       - name: ffmpeg (Windows, the way the app gets it)
         if: runner.os == 'Windows'
         run: python -m sunting doctor --fix

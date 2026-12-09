@@ -32,14 +32,15 @@ def check() -> dict:
     status["opencv"] = have("cv2")
     status["node"] = shutil.which("node") or ""
     status["data"] = str(core.data_root())
-    status["ready"] = bool(status["ffmpeg"] and status["ffprobe"] and status["opencv"])
+    status["titles"] = bool(status["ffmpeg"]) and core.can_burn_titles()
+    status["ready"] = bool(status["ffmpeg"] and status["ffprobe"] and status["opencv"] and status["titles"])
     return status
 
 
 def fetch_ffmpeg(echo=print) -> str:
     """Download ffmpeg + ffprobe into the app's bin folder (Windows). Resumes a partial file."""
     if os.name != "nt":
-        raise RuntimeError("Install ffmpeg with your package manager (macOS: brew install ffmpeg).")
+        raise RuntimeError("Install ffmpeg with your package manager (macOS: brew install ffmpeg-full).")
     bin_dir = core.data_root() / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     archive = bin_dir / "ffmpeg-download.zip"
@@ -77,6 +78,7 @@ def report(fix: bool = False) -> int:
     lines = [
         ("ffmpeg", status["ffmpeg"] or "MISSING  -> python -m sunting doctor --fix"),
         ("ffprobe", status["ffprobe"] or "MISSING  -> python -m sunting doctor --fix"),
+        ("titles", "ok" if status["titles"] else "MISSING  -> this ffmpeg has no libass (macOS: brew install ffmpeg-full)" if status["ffmpeg"] else "needs ffmpeg"),
         ("opencv", "ok" if status["opencv"] else "MISSING  -> pip install opencv-python numpy"),
         ("whisper", "ok" if status["whisper"] else "off (captions disabled)  -> pip install faster-whisper"),
         ("yt-dlp", "ok" if status["ytdlp"] else "off (Style Lab links disabled)  -> pip install yt-dlp"),

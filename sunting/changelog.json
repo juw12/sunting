@@ -10,7 +10,8 @@
       "Learning a style now keeps three small frames of the reference next to the numbers. The reference video is still deleted.",
       "Review Board: Redo (button, Ctrl+Y), and Shift+click on a trim button moves the edge exactly one frame.",
       "Phone version: make a small review file, open it in the Sunting phone page (iPhone and Android), mark, reword, reorder and note the cuts, and bring the notes back with one Undo-able import.",
-      "Downloads for Windows, macOS and Android are built from the release tag; tests run on Windows and macOS."
+      "Downloads for Windows, macOS and Android are built from the release tag; tests run on Windows and macOS.",
+      "Mac: the first test run on a Mac found that Homebrew's plain ffmpeg has no libass, so titles could not be drawn. Sunting now looks for `ffmpeg-full` first, and the start page and `doctor` say what to install."
     ]
   },
   {

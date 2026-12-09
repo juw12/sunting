@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -14,6 +15,11 @@ import uuid
 from pathlib import Path
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+
+MAC_FFMPEG = ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin")
+NO_LIBASS = "This ffmpeg cannot draw titles and captions (it was built without libass). On a Mac: brew install ffmpeg-full, then start Sunting again."
+_TITLES: dict[str, bool] = {}
 
 
 class ToolMissing(RuntimeError):
@@ -43,10 +49,25 @@ def tool(name: str) -> str:
     if bin_dir.exists():
         for hit in bin_dir.rglob(exe):
             return str(hit)
+    if sys.platform == "darwin":
+        # Homebrew's plain ffmpeg has no libass since 8.0; the full build is not on PATH, so look for it first.
+        for folder in MAC_FFMPEG:
+            hit = Path(folder) / name
+            if hit.exists():
+                return str(hit)
     found = shutil.which(name)
     if found:
         return found
     raise ToolMissing(f"{name} not found. Run: python -m sunting doctor --fix")
+
+
+def can_burn_titles() -> bool:
+    """True when this ffmpeg has the ass filter (libass). Built-in titles and captions need it."""
+    path = tool("ffmpeg")
+    if path not in _TITLES:
+        listing = run([path, "-hide_banner", "-filters"], check=False).stdout
+        _TITLES[path] = any(line.split()[1:2] == ["ass"] for line in listing.splitlines())
+    return _TITLES[path]
 
 
 def run(args: list[str], cwd: str | Path | None = None, check: bool = True) -> subprocess.CompletedProcess:

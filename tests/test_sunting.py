@@ -412,3 +412,15 @@ def test_phone_page_is_a_complete_installable_web_app():
         assert (folder / (name if name != "./" else "index.html")).exists(), name
     sample = json.loads((folder / "sample.json").read_text(encoding="utf-8"))
     assert sample["kind"] == "review" and sample["sunting"] == 1 and len(sample["beats"]) >= 5
+
+
+# ---------- an ffmpeg without libass (Homebrew's plain build) is named, not hit at render time
+def test_doctor_says_when_ffmpeg_cannot_draw_titles(monkeypatch, capsys):
+    from sunting import doctor
+
+    assert doctor.check()["titles"] is True
+    monkeypatch.setattr(core, "can_burn_titles", lambda: False)
+    status = doctor.check()
+    assert status["titles"] is False and status["ready"] is False
+    assert doctor.report() == 1
+    assert "ffmpeg-full" in capsys.readouterr().out

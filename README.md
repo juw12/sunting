@@ -103,9 +103,9 @@ The phone page does not hold footage, play video, trim, grade or render, and it 
 | Version | How to get it | State |
 | --- | --- | --- |
 | Windows | `Sunting-Windows.zip` from the [latest release](https://github.com/juw12/sunting/releases/latest), open `Sunting.bat` | The full editor. Built and tested here (Windows 11, Python 3.13, ffmpeg 8.0, Edge); tests also run on GitHub's Windows machines. Needs Python 3.10 or newer. |
-| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change; nobody has clicked through it on a real Mac yet. Needs Python 3.10 or newer and `brew install ffmpeg`. |
+| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change; nobody has clicked through it on a real Mac yet. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
 | iPhone | Open <https://juw12.github.io/sunting/> in Safari, Share, **Add to Home Screen** | The phone review page as a home-screen app. Checked in a desktop browser at phone size, not on an iPhone yet. |
-| Android | `Sunting-android.apk` from the latest release: open the file and allow installing it. Or open the page in Chrome, menu, **Install app** | The same review page wrapped as an app. Built and signed in CI; not on Google Play and not run on a real phone yet. |
+| Android | `Sunting-android.apk` from the latest release (Android 8 or newer): open the file and allow installing it. Or open the page in Chrome, menu, **Install app** | The same review page wrapped as an app. Built and signed in CI; not on Google Play and not run on a real phone yet. |
 
 All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt` in the release lists their checksums.
 
@@ -113,7 +113,7 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 30 tests on synthetic clips, about a minute
+python -m pytest -q                 # 31 tests on synthetic clips, about a minute
 python -m sunting serve --no-browser --port 8791
 python tests/ui_flow.py             # walks the whole app in Edge, 32 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks

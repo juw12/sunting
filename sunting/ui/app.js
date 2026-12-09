@@ -205,7 +205,9 @@ function viewStart() {
           h("li", {}, h("span", { class: "n" }, "0" + (index + 1)), h("b", {}, name), " — " + text)))),
       h("div", { class: "panel stack" },
         h("h2", {}, "New project"),
-        doctor.ready ? null : h("p", { class: "warn" }, "ffmpeg is missing. Close this, run: python -m sunting doctor --fix"),
+        doctor.ready ? null : h("p", { class: "warn" }, doctor.ffmpeg && doctor.titles === false
+          ? "This ffmpeg cannot draw titles (no libass). On a Mac: brew install ffmpeg-full, then start Sunting again."
+          : "ffmpeg is missing. Close this, run: python -m sunting doctor --fix"),
         doctor.whisper ? null : h("p", { class: "warn" }, "Whisper is not installed, so speech will not be captioned. pip install faster-whisper"),
         h("label", { class: "field" }, h("span", {}, "Folder with your clips"),
           h("div", { class: "row" },
