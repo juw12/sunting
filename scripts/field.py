@@ -299,6 +299,7 @@ def tail(args) -> int:
             record.append({"setting": size, "seconds": seconds, "words": len(words), "not_said": [word["w"] for word in extra],
                            "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in unsaid],
                            "cut_off": [[word["s"], word["e"], word["w"], word.get("p")] for word in ending]})
+    cuts = len(record)
     for path in [part.strip() for part in (args.heard or "").split(",") if part.strip()]:
         whole = json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).is_file() else None
         if whole is None:
@@ -317,9 +318,9 @@ def tail(args) -> int:
                        "not_said": [row[2] for row in extra],
                        "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in whole.get("left_out", [])],
                        "cut_off": [[word["s"], word["e"], word["w"], word.get("p")] for word in whole.get("cut_off", [])]})
-    note("no words that are said were left out as made up", not wrongly, wrongly or f"{left_out} words left out in {len(record)} cuts")
+    note("no words that are said were left out as made up", not wrongly, wrongly or f"{left_out} words left out in {cuts} cuts")
     note("a last word left out as cut off is a guess or a word the cut stops on", not early,
-         early or f"{stopped} words left out at the end of {len(record)} cuts: {made_up} are not said there in the longer cut, "
+         early or f"{stopped} words left out at the end of {cuts} cuts: {made_up} are not said there in the longer cut, "
                   f"{stopped - made_up} are words the cut stops on")
     core.write_json(out / "tail.json", record)
     shutil.rmtree(work, ignore_errors=True)
