@@ -114,10 +114,12 @@ def make_phone(folder: str | Path, size: str = "640x360") -> Path:
         flat.unlink()
     if not (folder / "IMG_0002.MOV").exists():
         core.ffmpeg(["-f", "lavfi", "-t", "4", "-i", f"smptebars=s={size}:r=30", *sound,
-                     "-vf", "setparams=color_primaries=bt2020:colorspace=bt2020nc", "-c:v", "prores_ks",
+                     "-vf", "setparams=color_primaries=bt2020:color_trc=bt709:colorspace=bt2020nc", "-c:v", "prores_ks",
                      "-profile:v", "3", "-pix_fmt", "yuv422p10le",
-                     # the colour tags twice: older ffmpeg takes them from these options, newer from the filter
-                     "-color_primaries", "bt2020", "-colorspace", "bt2020nc",
+                     # The colour tags twice: older ffmpeg takes them from these options, newer from the filter.
+                     # All three are stated (a plain transfer, as the clip is not HDR): with one missing, older
+                     # ffmpeg writes its own guess of all three into the file.
+                     "-color_primaries", "bt2020", "-color_trc", "bt709", "-colorspace", "bt2020nc",
                      "-c:a", "pcm_s16le", "-shortest", *apple,
                      str(folder / "IMG_0002.MOV")])
     if not (folder / "IMG_0003.MOV").exists():
