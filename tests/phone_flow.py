@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -27,13 +28,23 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def launch(play):
+    """SUNTING_BROWSER picks the browser: msedge (default, already on Windows), chromium, webkit or firefox."""
+    name = os.environ.get("SUNTING_BROWSER", "msedge")
+    if name in ("chromium", "webkit", "firefox"):
+        return getattr(play, name).launch()
+    return play.chromium.launch(channel=name)
+
+
 web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(root / "phone")))
 threading.Thread(target=web.serve_forever, daemon=True).start()
-address = f"http://127.0.0.1:{web.server_address[1]}/"
+address = os.environ.get("SUNTING_PHONE_URL") or f"http://127.0.0.1:{web.server_address[1]}/"  # the live page, or this checkout
 
 with sync_playwright() as play:
-    browser = play.chromium.launch(channel=sys.argv[1] if len(sys.argv) > 1 else "msedge")
-    context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True)
+    browser = launch(play)
+    phone_like = dict(play.devices["iPhone 14"]) if browser.browser_type.name == "webkit" else {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
+    context = browser.new_context(accept_downloads=True, **phone_like)
+    print(f"browser: {browser.browser_type.name} {browser.version}, {phone_like['viewport']}", flush=True)
     page = context.new_page()
     page.on("console", lambda m: problems.append(f"console {m.type}: {m.text[:300]}") if m.type == "error" else None)
     page.on("pageerror", lambda e: problems.append(f"pageerror: {str(e)[:400]}"))

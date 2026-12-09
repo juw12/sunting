@@ -7,7 +7,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import core
+from . import color, core
 
 VIDEO_EXT = {".mp4", ".mov", ".mts", ".m2ts", ".m4v", ".mkv"}
 PROXY_HEIGHT = 540
@@ -111,6 +111,7 @@ def describe(path: Path) -> dict:
         or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(path.stat().st_mtime)),
         "camera": side.get("camera", ""),
         "gamma": gamma,
+        "primaries": side.get("primaries", ""),
         "transform": transform_for(gamma, info.get("transfer", "")),
     }
 
@@ -136,7 +137,8 @@ def make_proxy(clip: dict, folder: Path) -> None:
         core.ffmpeg(
             [
                 "-ss", f"{clip['duration'] / 3:.2f}", "-i", str(proxy),
-                "-frames:v", "1", "-vf", "scale=-2:270", "-q:v", "4", str(thumb),
+                "-frames:v", "1", "-q:v", "4",
+                "-vf", ",".join(["scale=-2:270", *color.filters(clip["transform"], clip.get("primaries", ""))]), str(thumb),
             ]
         )
     if clip["has_audio"] and not wav.exists():

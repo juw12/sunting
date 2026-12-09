@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import core, engines
+from . import color, core, engines
 from .planner import beat_length
 from .style import look_filters, transform_filters
 
@@ -61,7 +61,7 @@ def render_segment(project: dict, beat: dict, edl: dict, style: dict, mode: str,
     source_key = "proxy" if mode == "preview" else "path"
 
     def picture(clip: dict, crop: float) -> str:
-        return ",".join([geometry(width, height, fps, crop), *transform_filters(clip["transform"], lut)])
+        return ",".join([geometry(width, height, fps, crop), *transform_filters(clip["transform"], lut, clip.get("primaries", ""))])
 
     clip = clips[beat["clip"]]
     inputs = ["-ss", f"{beat['in']:.3f}", "-t", f"{length:.3f}", "-i", clip[source_key]]
@@ -212,7 +212,7 @@ def render(project: dict, style: dict, job: core.Job, mode: str = "preview", eng
         core_beat = {k: beat.get(k) for k in ("type", "clip", "in", "out", "dur", "crop", "cutaways")}
         transforms = [clips[c]["transform"] for c in [beat.get("clip")] + [x["clip"] for x in beat.get("cutaways", [])] if c]
         key = core.short_hash(core_beat, style["grade"], style["frame"], style["audio"]["nat_db"], width, height,
-                              edl["fps"], mode, transforms, project.get("lut", ""), "exact-frames")
+                              edl["fps"], mode, transforms, project.get("lut", ""), "exact-frames", f"color{color.VERSION}")
         segment = cache / f"{key}.mkv"
         if not segment.exists():
             partial = cache / f"{key}.part.mkv"

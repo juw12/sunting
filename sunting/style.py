@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import core
+from . import color, core
 
 DEFAULT = {
     "id": "",
@@ -143,20 +143,11 @@ def filter_path(path: str | Path) -> str:
     return "'" + str(path).replace("\\", "/").replace(":", "\\:") + "'"
 
 
-# Approximate display transforms for clips shot in a log or HLG picture profile.
-# They get the clip into a normal-looking range; a proper camera LUT (.cube) replaces them.
-TRANSFORMS = {
-    "rec709": [],
-    "slog2": ["curves=all='0/0 0.09/0 0.2/0.13 0.32/0.41 0.59/0.86 0.8/0.97 1/1'", "eq=saturation=1.5"],
-    "slog3": ["curves=all='0/0 0.04/0 0.2/0.1 0.41/0.41 0.61/0.88 0.8/0.97 1/1'", "eq=saturation=1.5"],
-    "hlg": ["curves=all='0/0 0.38/0.41 0.75/0.92 1/1'", "eq=saturation=1.25"],
-}
-
-
-def transform_filters(transform: str, lut: str = "") -> list[str]:
+def transform_filters(transform: str, lut: str = "", primaries: str = "") -> list[str]:
+    """Log or HLG clip to a normal picture: the user's own camera LUT if set, else the published formulas."""
     if lut and transform != "rec709":
         return [f"lut3d=file={filter_path(lut)}"]
-    return list(TRANSFORMS.get(transform, []))
+    return color.filters(transform, primaries)
 
 
 def look_filters(style: dict, width: int, height: int) -> list[str]:
@@ -192,13 +183,14 @@ def look_filters(style: dict, width: int, height: int) -> list[str]:
     return chain
 
 
-def preview_still(source: str, at: float, style: dict, transform: str = "rec709", graded: bool = True) -> bytes:
+def preview_still(source: str, at: float, style: dict, transform: str = "rec709", graded: bool = True,
+                  primaries: str = "") -> bytes:
     """One frame through the real grade chain, so the Style Lab shows what the render will look like."""
     import subprocess
 
     chain = ["scale=-2:360"]
     if graded:
-        chain += transform_filters(transform) + look_filters(style, 640, 360)
+        chain += transform_filters(transform, primaries=primaries) + look_filters(style, 640, 360)
     proc = subprocess.run(
         [core.tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", source,
          "-frames:v", "1", "-vf", ",".join(chain), "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
@@ -413,7 +405,8 @@ def own_numbers(look: dict, clips: list[dict]) -> dict:
     rows = []
     for clip in clips:
         try:
-            rows.append(still_numbers(preview_still(clip["proxy"], clip["duration"] / 2, look, clip.get("transform", "rec709"))))
+            rows.append(still_numbers(preview_still(clip["proxy"], clip["duration"] / 2, look, clip.get("transform", "rec709"),
+                                              primaries=clip.get("primaries", ""))))
         except RuntimeError:
             continue
     if not rows:

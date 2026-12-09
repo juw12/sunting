@@ -1,0 +1,265 @@
+"""Field checks: run Sunting on footage it was not built from, and say in numbers what happened.
+
+    python scripts/field.py footage <folder> --camera ILCE-6400 --transform slog3 --out field-out
+    python scripts/field.py speech <video file or link> --words nasa,science --out field-out
+    python scripts/field.py learn <video link>
+    python scripts/field.py drive <public Google Drive folder id> <folder> --limit 2   (needs: pip install gdown)
+
+Each command prints PASS / FAIL lines and a RESULT line, and exits 1 when a check failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from sunting import analyze, core, ingest, planner, render, style  # noqa: E402
+
+AGENT = "sunting-field-check (https://github.com/juw12/sunting)"
+notes: list[tuple[str, bool]] = []
+
+
+def note(name: str, ok: bool, detail="") -> None:
+    notes.append((name, bool(ok)))
+    print(("PASS " if ok else "FAIL ") + name + (f" - {str(detail)[:220]}" if detail != "" else ""), flush=True)
+
+
+def finish() -> int:
+    failed = [name for name, ok in notes if not ok]
+    print(f"RESULT {len(notes) - len(failed)}/{len(notes)} passed")
+    return 1 if failed else 0
+
+
+def frame(path: str, at: float, chain: list[str]) -> np.ndarray:
+    """One frame as the viewer would see it, 320x180 RGB."""
+    done = subprocess.run(
+        [core.tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(path), "-frames:v", "1",
+         "-vf", ",".join(chain + ["scale=320:180", "format=rgb24"]), "-f", "rawvideo", "-"],
+        capture_output=True, creationflags=core.NO_WINDOW,
+    )
+    if done.returncode != 0 or len(done.stdout) != 320 * 180 * 3:
+        raise RuntimeError(f"no frame from {Path(path).name}: {done.stderr.decode('utf-8', 'replace')[-200:]}")
+    return np.frombuffer(done.stdout, np.uint8).reshape(180, 320, 3)
+
+
+def still(path: str, at: float, target: Path) -> None:
+    """A frame saved in its own shape, to look at."""
+    core.ffmpeg(["-y", "-ss", f"{at:.2f}", "-i", str(path), "-frames:v", "1", "-vf", "scale=-2:640", "-q:v", "4", str(target)])
+
+
+def levels(picture: np.ndarray) -> dict:
+    rgb = picture.astype(np.float32)
+    luma = rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    top, bottom = rgb.max(axis=2), rgb.min(axis=2)
+    low, middle, high = np.percentile(luma, [1, 50, 99])
+    return {
+        "black": round(float(low), 1),
+        "middle": round(float(middle), 1),
+        "white": round(float(high), 1),
+        "spread": round(float(high - low), 1),
+        "saturation": round(float(np.mean((top - bottom) / np.maximum(top, 1.0))), 3),
+        "clipped": round(float(np.mean(top >= 254)), 4),
+        "crushed": round(float(np.mean(top <= 1)), 4),
+    }
+
+
+def edit(folder: Path, name: str, template: str = "day-diary", whisper: str = "base") -> tuple[dict, dict, dict]:
+    """The same steps as `python -m sunting edit`, keeping the project to look inside."""
+    job = core.QuietJob(echo=False)
+    project = ingest.new_project(name, str(folder))
+    ingest.ingest(project, job)
+    counted = analyze.analyze(project, job, whisper, None)
+    look = style.get_style("founder-pov")
+    plan = planner.get_template(template)
+    project["style"], project["template"], project["params"] = look["id"], plan["id"], {"day": "1"}
+    project["edl"] = planner.plan(project, look, plan, project["params"])
+    core.save_project(project)
+    record = render.render(project, look, job, "preview", "builtin")
+    return project, counted, record
+
+
+def footage(args) -> int:
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    files = sorted(ingest.scan(args.folder), key=lambda p: p.stat().st_size)[: args.limit]
+    note("camera clips found", bool(files), f"{len(files)} used from {args.folder}")
+    if not files:
+        return finish()
+    work = Path(tempfile.mkdtemp(prefix="sunting-field-"))
+    table = []
+    for path in files:
+        sidecar = path.with_name(path.stem + "M01.XML")
+        shutil.copyfile(path, work / path.name)
+        if sidecar.exists():
+            shutil.copyfile(sidecar, work / sidecar.name)
+        clip = ingest.describe(work / path.name)
+        label = f"{clip['name']} {clip['width']}x{clip['height']} {clip['fps']} fps {clip['duration']} s"
+        note(f"read: {label}", clip["duration"] > 0)
+        note(f"camera is read from the file: {clip['name']}", args.camera.lower() in clip["camera"].lower(), clip["camera"] or "nothing found")
+        note(f"picture profile is read from the file: {clip['name']}", clip["transform"] == args.transform,
+             f"gamma '{clip['gamma']}', primaries '{clip['primaries']}' -> {clip['transform']}")
+        at = clip["duration"] / 2
+        before = frame(clip["path"], at, [])
+        after = frame(clip["path"], at, style.transform_filters(clip["transform"], primaries=clip["primaries"]))
+        was, now = levels(before), levels(after)
+        table.append({"clip": clip["name"], "gamma": clip["gamma"], "primaries": clip["primaries"], "as shot": was, "after transform": now})
+        print(json.dumps(table[-1]), flush=True)
+        if clip["transform"] in ("slog2", "slog3"):
+            note(f"log picture gets its contrast back: {clip['name']}", now["spread"] > was["spread"] * 1.15, f"spread {was['spread']} -> {now['spread']}")
+            note(f"log picture gets its colour back: {clip['name']}", now["saturation"] > was["saturation"] * 1.1, f"saturation {was['saturation']} -> {now['saturation']}")
+        note(f"highlights are not blown by the transform: {clip['name']}", now["clipped"] <= max(0.05, was["clipped"] * 2 + 0.01), f"clipped {was['clipped']} -> {now['clipped']}")
+        note(f"shadows are not crushed by the transform: {clip['name']}", now["crushed"] <= max(0.05, was["crushed"] * 2 + 0.01), f"crushed {was['crushed']} -> {now['crushed']}")
+        note(f"the picture is neither dark nor washed out: {clip['name']}", 25 <= now["middle"] <= 215, f"middle {was['middle']} -> {now['middle']}")
+        pair = np.concatenate([before, after], axis=1)
+        cv2.imwrite(str(out / f"{args.transform}-{path.stem}.jpg"), cv2.cvtColor(pair, cv2.COLOR_RGB2BGR))
+    project, counted, record = edit(work, f"field {args.transform}", "montage", args.whisper)
+    note("the clips are cut into a video", Path(record["path"]).is_file() and record["seconds"] > 1, f"{record['seconds']} s, {record['width']}x{record['height']}, {counted}")
+    rendered = frame(record["path"], record["seconds"] / 2, [])
+    graded = levels(rendered)
+    print(json.dumps({"render": graded}), flush=True)
+    note("the finished video is neither dark nor washed out", 25 <= graded["middle"] <= 215 and graded["spread"] > 60, graded)
+    still(record["path"], record["seconds"] / 2, out / f"{args.transform}-render.jpg")
+    core.write_json(out / f"{args.transform}-levels.json", table)
+    shutil.rmtree(work, ignore_errors=True)
+    return finish()
+
+
+def fetch(source: str, folder: Path) -> Path:
+    if not source.lower().startswith(("http://", "https://")):
+        return Path(source)
+    target = folder / ("download" + (Path(source.split("?")[0]).suffix or ".webm"))
+    request = urllib.request.Request(source, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(request, timeout=120) as reply, open(target, "wb") as handle:
+        shutil.copyfileobj(reply, handle)
+    return target
+
+
+def speech(args) -> int:
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="sunting-field-"))
+    source = fetch(args.source, work)
+    clips = work / "clips"
+    clips.mkdir()
+    # a camera-like file: H.264 and AAC in MP4, the first part of the recording
+    core.ffmpeg(["-y", "-i", str(source), "-t", str(args.seconds), "-vf", "scale=-2:720", "-r", "25", "-c:v", "libx264", "-preset", "veryfast",
+                 "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", str(clips / "C0001.MP4")])
+    project, counted, record = edit(clips, "field speech", "talking-point", args.whisper)
+    clip = project["clips"][0]
+    heard = analyze.load(project, clip["id"])
+    said = " ".join(segment["text"] for segment in heard["segments"])
+    words = [word for segment in heard["segments"] for word in segment["words"]]
+    print("heard:", said[:400], flush=True)
+    note("the recording is seen as someone talking", clip["kind"] == "talk" and heard["transcribed"], f"{counted}, language {heard.get('language')}")
+    note("whisper writes down what was said", len(words) >= args.seconds * 0.8, f"{len(words)} words in {args.seconds} s")
+    wanted = [word.strip().lower() for word in args.words.split(",") if word.strip()]
+    found = [word for word in wanted if word in said.lower()]
+    note("the words that are in the recording are in the transcript", len(found) == len(wanted), f"{found} of {wanted}")
+    timed = all(0 <= word["s"] <= word["e"] <= clip["duration"] + 0.5 for word in words) and all(a["s"] <= b["s"] + 0.01 for a, b in zip(words, words[1:]))
+    note("every word has a time inside the clip, in order", timed)
+    talk = [beat for beat in project["edl"]["beats"] if beat["type"] == "talk"]
+    note("the edit keeps spoken lines", len(talk) >= 2, f"{len(talk)} talk cuts of {len(project['edl']['beats'])}")
+    loose = []
+    for index, beat in enumerate(talk):
+        earlier = [word for word in words if word["e"] <= beat["in"] + 0.13]
+        if not earlier or earlier[-1]["w"][-1:] in ".?!" or beat["in"] - earlier[-1]["e"] > 1.5:
+            continue  # starts where a sentence starts
+        joined_on = index > 0 and abs(talk[index - 1]["out"] - beat["in"]) < 0.6
+        if not joined_on:
+            loose.append(beat["reason"][:60])
+    note("no cut is the end of a sentence without its beginning", not loose, loose)
+    marks = render.timeline(project["edl"], style.get_style("founder-pov"))
+    note("captions follow the words", len(marks["captions"]) >= len(talk), f"{len(marks['captions'])} caption lines, first: {marks['captions'][0]['text'] if marks['captions'] else ''}")
+    note("the talk is cut into a video", Path(record["path"]).is_file() and record["seconds"] > 3, f"{record['seconds']} s from {clip['duration']} s")
+    if marks["captions"]:
+        first = marks["captions"][0]
+        moment = first["at"] + first["dur"] / 2
+        shot = frame(record["path"], moment, [])
+        still(record["path"], moment, out / "speech-caption.jpg")
+        # the same video again with captions switched off: what differs at that moment is the caption
+        bare = json.loads(json.dumps(style.get_style("founder-pov")))
+        bare["text"]["captions"] = False
+        without = frame(render.render(project, bare, core.QuietJob(), "preview", "builtin")["path"], moment, [])
+        changed = np.abs(shot.astype(np.int16) - without.astype(np.int16)).max(axis=2) > 48
+        rows = np.flatnonzero(changed.any(axis=1))
+        band = f"rows {rows[0]}-{rows[-1]} of 180" if len(rows) else "nothing"
+        note("the caption is drawn on the picture", 0.003 < float(changed.mean()) < 0.35, f"{float(changed.mean()):.2%} of the frame is caption, {band}")
+    core.write_json(out / "speech.json", {"heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12], "render_seconds": record["seconds"]})
+    shutil.rmtree(work, ignore_errors=True)
+    return finish()
+
+
+def learn(args) -> int:
+    before = {path.name for path in (core.data_root() / "refs").glob("*")} if (core.data_root() / "refs").exists() else set()
+    try:
+        saved = style.learn(args.link, "Field reference", core.QuietJob(echo=True))
+    except Exception as error:  # the honest answer when the site refuses the download
+        note("the reference is downloaded and measured", False, error)
+        return finish()
+    learned = saved.get("learned") or saved.get("measured") or {}
+    print(json.dumps({key: saved.get(key) for key in ("id", "name", "note", "source", "grade", "pace")}, default=str)[:900], flush=True)
+    note("the reference is downloaded and measured", bool(saved.get("id")), learned or saved.get("note"))
+    note("the learned style is saved", any(item["id"] == saved["id"] for item in style.all_styles()))
+    note("three small frames of the reference are kept", len(style.reference_stills(saved["id"])) == 3)
+    after = {path.name for path in (core.data_root() / "refs").glob("*")}
+    note("the downloaded video is deleted after measuring", after == before, sorted(after - before))
+    return finish()
+
+
+def drive(args) -> int:
+    """A few camera files out of a public Google Drive folder, without downloading the whole folder."""
+    import gdown
+
+    target = Path(args.folder)
+    target.mkdir(parents=True, exist_ok=True)
+    listed = gdown.download_folder(id=args.id, skip_download=True, quiet=True, remaining_ok=True) or []
+    names = {Path(item.path).name: item for item in listed}
+    print(f"{len(listed)} files listed: {sorted(names)[:12]}", flush=True)
+    videos = sorted(name for name in names if Path(name).suffix.lower() in ingest.VIDEO_EXT)[: args.limit]
+    for name in videos:
+        for wanted in (name, Path(name).stem + "M01.XML"):
+            if wanted in names:
+                gdown.download(id=names[wanted].id, output=str(target / wanted), quiet=True)
+    got = [f"{path.name} {path.stat().st_size // 1_000_000} MB" for path in sorted(target.iterdir())]
+    note("camera files downloaded", any(path.suffix.lower() in ingest.VIDEO_EXT and path.stat().st_size > 1_000_000 for path in target.iterdir()), got)
+    return finish()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    one = sub.add_parser("footage")
+    one.add_argument("folder")
+    one.add_argument("--camera", default="ILCE-6400")
+    one.add_argument("--transform", default="slog3")
+    one.add_argument("--limit", type=int, default=3)
+    one.add_argument("--whisper", default="off")
+    one.add_argument("--out", default="field-out")
+    two = sub.add_parser("speech")
+    two.add_argument("source")
+    two.add_argument("--words", default="")
+    two.add_argument("--seconds", type=int, default=60)
+    two.add_argument("--whisper", default="base")
+    two.add_argument("--out", default="field-out")
+    three = sub.add_parser("learn")
+    three.add_argument("link")
+    four = sub.add_parser("drive")
+    four.add_argument("id")
+    four.add_argument("folder")
+    four.add_argument("--limit", type=int, default=2)
+    args = parser.parse_args()
+    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive}[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

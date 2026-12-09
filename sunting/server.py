@@ -363,7 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(404, "no such clip")
             look = style.merged(data["style"]) if isinstance(data.get("style"), dict) else style.get_style("founder-pov")
             at = min(max(0.0, float(data.get("at", clip["duration"] / 2))), max(0.0, clip["duration"] - 0.1))
-            image = style.preview_still(clip["proxy"], at, look, clip["transform"], bool(data.get("graded", True)))
+            image = style.preview_still(clip["proxy"], at, look, clip["transform"], bool(data.get("graded", True)),
+                                            clip.get("primaries", ""))
             return self.send_bytes(200, image, "image/jpeg")
         if head == "learn":
             source = clean_text(data.get("source"), 500)

@@ -11,15 +11,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import core
+from . import color, core
 
 SAMPLE_STEP = 0.25  # seconds between analysed frames
 ANALYSIS_REV = 2  # raise when the analysis changes, so cached results are rebuilt
 _MODELS: dict = {}
 
 
-def visual(proxy: str) -> list[dict]:
+def visual(proxy: str, transform: str = "rec709") -> list[dict]:
     """Sharpness, brightness, motion and camera shake, sampled four times a second."""
+    levels = color.grey_table(transform)  # log and HLG clips are scored as they will look, not as recorded
     capture = cv2.VideoCapture(proxy)
     fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
     hop = max(1, round(fps * SAMPLE_STEP))
@@ -33,6 +34,8 @@ def visual(proxy: str) -> list[dict]:
                 break
             height = max(2, round(frame.shape[0] * 320 / frame.shape[1]))
             gray = cv2.cvtColor(cv2.resize(frame, (320, height)), cv2.COLOR_BGR2GRAY)
+            if levels is not None:
+                gray = cv2.LUT(gray, levels)
             current = gray.astype(np.float32)
             motion, shift = 0.0, 0.0
             if previous is not None:
@@ -182,7 +185,7 @@ def drop_retakes(segments: list[dict]) -> list[dict]:
 
 
 def analyze_clip(clip: dict, whisper_size: str, language: str | None) -> dict:
-    result = {"samples": visual(clip["proxy"]), "speech": [], "segments": [], "kind": "broll", "transcribed": False}
+    result = {"samples": visual(clip["proxy"], clip.get("transform", "rec709")), "speech": [], "segments": [], "kind": "broll", "transcribed": False}
     if clip.get("wav") and Path(clip["wav"]).exists():
         regions, modulation = speech_regions(clip["wav"])
         result["speech"] = regions

@@ -8,10 +8,11 @@ import subprocess
 import threading
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import sunting
-from sunting import analyze, core, engines, ingest, planner, render, server, style
+from sunting import analyze, color, core, engines, ingest, planner, render, server, style
 
 
 def frame_count(path: str) -> int:
@@ -424,3 +425,116 @@ def test_doctor_says_when_ffmpeg_cannot_draw_titles(monkeypatch, capsys):
     assert status["titles"] is False and status["ready"] is False
     assert doctor.report() == 1
     assert "ffmpeg-full" in capsys.readouterr().out
+
+
+# ---------- log and HLG footage
+def test_log_curves_match_the_published_grey_and_white_levels():
+    """Sony and the ITU publish where black, 18 % grey and 90 % white sit. The decoders must agree."""
+    assert color.slog3_to_linear(np.array([95, 420, 598]) / 1023) == pytest.approx([0.0, 0.18, 0.90], abs=0.002)
+    assert color.slog2_to_linear(np.array([90, 347, 582]) / 1023) == pytest.approx([0.0, 0.18, 0.90], abs=0.002)
+    hlg = color.hlg_to_linear((64 + np.array([0.0, 0.38, 0.75]) * 876) / 1023)
+    assert hlg == pytest.approx([0.0, 0.18, 1.0], abs=0.003)
+
+
+def test_colour_matrices_come_from_the_primaries():
+    wide = color.to_rec709("bt2020")  # ITU-R BT.2087 prints this one, so it checks the derivation
+    assert wide[0] == pytest.approx([1.6605, -0.5876, -0.0728], abs=0.0005)
+    assert wide[1] == pytest.approx([-0.1246, 1.1329, -0.0083], abs=0.0005)
+    for gamut in color.PRIMARIES:
+        assert color.to_rec709(gamut).sum(axis=1) == pytest.approx([1, 1, 1], abs=1e-9)  # grey stays grey
+    assert color.gamut_for("slog3") == "s-gamut3.cine" and color.gamut_for("slog3", "s-gamut3") == "s-gamut"
+    assert color.gamut_for("hlg", "rec2020") == "bt2020" and color.gamut_for("slog2") == "s-gamut"
+
+
+@pytest.mark.parametrize("transform,gamut,matrix,kr,kb", [
+    ("slog3", "s-gamut3.cine", "bt709", 0.2126, 0.0722),
+    ("slog2", "s-gamut", "bt709", 0.2126, 0.0722),
+    ("hlg", "bt2020", "bt2020nc", 0.2627, 0.0593),
+])
+def test_ffmpeg_gives_the_colours_the_formulas_give(tmp_path, transform, gamut, matrix, kr, kb):
+    """Grey, black, white, above-white and three colours as camera codes through the real filter chain."""
+    codes = [(105, 128, 128), (24, 128, 128), (150, 128, 128), (235, 128, 128), (250, 128, 128),
+             (110, 110, 150), (90, 150, 115), (140, 118, 132)]
+    width = 16 * len(codes)
+    planes = [np.repeat(np.array([c[i] for c in codes], dtype=np.uint8), 16)[None, :].repeat(16, axis=0) for i in range(3)]
+    (tmp_path / "in.yuv").write_bytes(b"".join(plane.tobytes() for plane in planes))
+    chain = ",".join(color.filters(transform) + ["format=yuv444p"])
+    subprocess.run([core.tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv444p",
+                    "-s", f"{width}x16", "-color_range", "tv", "-colorspace", matrix, "-i", str(tmp_path / "in.yuv"),
+                    "-vf", chain, "-frames:v", "1", "-f", "rawvideo", str(tmp_path / "out.yuv")], check=True)
+    got = np.frombuffer((tmp_path / "out.yuv").read_bytes(), dtype=np.uint8).reshape(3, 16, width)[:, 8, 8::16].T
+    for code, seen in zip(codes, got):
+        luma, blue, red = (code[0] - 16) / 219, (code[1] - 128) / 224, (code[2] - 128) / 224
+        r, b = luma + 2 * (1 - kr) * red, luma + 2 * (1 - kb) * blue
+        g = (luma - kr * r - kb * b) / (1 - kr - kb)
+        light = color.DECODE[transform]((np.array([r, g, b]) * 876 + 64) / 1023) @ color.to_rec709(gamut).T
+        video = color.rec709_encode(color.shoulder(light))
+        y = video @ np.array([0.2126, 0.7152, 0.0722])
+        want = [16 + 219 * y, 128 + 224 * (video[2] - y) / 1.8556, 128 + 224 * (video[0] - y) / 1.5748]
+        assert seen == pytest.approx(want, abs=2.5), (transform, code)
+    assert abs(int(got[0][1]) - 128) <= 1 and abs(int(got[0][2]) - 128) <= 1  # grey has no colour cast
+
+
+def test_log_clips_are_scored_and_shown_as_they_will_look(project):
+    table = color.grey_table("slog3")
+    assert color.grey_table("rec709") is None
+    assert (np.diff(table.astype(int)) >= 0).all()
+    assert abs(int(table[104]) - 104) <= 3  # S-Log3 grey card (code 420) reads as normal 18 % grey
+    assert int(table[30]) < 20  # the lifted S-Log3 blacks go back down
+    log_clip = next(clip for clip in project["clips"] if clip["transform"] == "slog2")
+    assert log_clip["primaries"] == "rec709"
+    assert Path(color.lut_file("slog2", log_clip["primaries"])).is_file()
+
+
+# ---------- 0.3.0: found on real speech - a long sentence is split at a comma, and its end never goes in alone
+
+
+def spoken(text: str, start: float = 0.0, each: float = 0.4) -> list[dict]:
+    words = [{"s": round(start + i * each, 2), "e": round(start + i * each + each - 0.05, 2), "w": w, "p": 0.9} for i, w in enumerate(text.split())]
+    return [{"s": words[0]["s"], "e": words[-1]["e"], "text": text, "words": words}]
+
+
+def test_a_long_sentence_is_split_at_a_comma_and_the_parts_stay_numbered():
+    text = "You can work on projects about asteroids, eclipses, looking for life, the mysteries of dark energy, climate change, ice in Alaska, all sorts of topics. Thank you for asking."
+    lines = planner.spoken_lines(spoken(text), longest=5.0)
+    said = [planner.joined(line["words"]) for line in lines]
+    assert " ".join(said) == text  # nothing lost, nothing said twice
+    sentence = [line for line in lines if line["line"] == 0]
+    assert [line["part"] for line in sentence] == list(range(len(sentence))) and len(sentence) >= 3
+    assert all(planner.joined(line["words"]).endswith(",") for line in sentence[:-1])  # every split is at a comma
+    assert all(line["words"][-1]["e"] - line["words"][0]["s"] <= 5.0 for line in lines)
+    assert lines[-1]["part"] == 0 and planner.joined(lines[-1]["words"]) == "Thank you for asking."
+
+
+def test_a_breath_inside_a_sentence_does_not_start_a_new_one():
+    first, second = spoken("It is asking for your help answering,"), spoken("collecting real data.", start=3.7)
+    lines = planner.spoken_lines(first + second, longest=8.0)
+    assert [(line["line"], line["part"]) for line in lines] == [(0, 0), (0, 1)]
+    apart = planner.spoken_lines(first + spoken("New thought here.", start=6.0), longest=8.0)
+    assert [(line["line"], line["part"]) for line in apart] == [(0, 0), (1, 0)]  # a long silence is a new start
+
+
+def test_web_addresses_are_not_spaced_out_in_captions():
+    assert planner.joined([{"w": "science"}, {"w": ".nasa"}, {"w": ".gov"}, {"w": "today"}]) == "science.nasa.gov today"
+
+
+def test_the_end_of_a_sentence_is_never_used_without_its_beginning(project, monkeypatch):
+    shoot = json.loads(json.dumps(project))
+    talker = shoot["clips"][0]
+    talker.update(kind="talk", duration=12.0)
+    text = "This is the long opening part of the sentence that I am saying, and this is the part that follows it right after."
+    steady = [{"t": i * 0.25, "sharp": 80.0, "bright": 0.45, "clipped": 0.0, "motion": 0.01, "shift": 0.0} for i in range(48)]
+    real = analyze.load
+    monkeypatch.setattr(analyze, "load", lambda _project, clip_id: {"samples": steady, "speech": [[0.5, 9.5]], "segments": spoken(text, 0.5, 0.38)}
+                        if clip_id == talker["id"] else real(project, clip_id))
+    look = style.get_style("founder-pov")
+    look["pace"]["talk_max"] = 6.0
+    seen = 0
+    for template in planner.TEMPLATES:
+        edl = planner.plan(shoot, look, template, {})
+        for index, beat in enumerate(edl["beats"]):
+            if beat["type"] == "talk" and beat["reason"].startswith("goes on"):
+                before = edl["beats"][index - 1]
+                assert before["type"] == "talk" and before["clip"] == beat["clip"] and abs(before["out"] - beat["in"]) < 0.6, template["id"]
+                seen += 1
+    assert seen, "no template used the second half, so nothing was checked"

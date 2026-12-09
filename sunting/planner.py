@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections import defaultdict
 from difflib import SequenceMatcher
@@ -102,6 +103,50 @@ def beat_grid(music: str) -> dict | None:
     return {"beat": round(lag / rate, 4), "offset": round(phase / rate, 3), "bpm": round(60 * rate / lag, 1)}
 
 
+def joined(words: list[dict]) -> str:
+    """Words back into text. Whisper gives a web address as 'site', '.gov': no space before the dot."""
+    return re.sub(r"\s+(?=[.,!?;:])", "", " ".join(word["w"] for word in words)).strip()
+
+
+def spoken_lines(segments: list[dict], longest: float) -> list[dict]:
+    """Words grouped into takes of at most `longest` seconds.
+
+    A new take starts after a full stop or a long pause. A sentence that is too long is split at its last comma
+    or breath, not at the word where the time ran out, and the later parts are numbered (part 1, 2, ...) so the
+    planner never uses the end of a sentence without its beginning.
+    """
+    groups: list[dict] = []
+    for segment in segments:
+        if segment.get("retake"):
+            continue
+        words = segment["words"] or [{"s": segment["s"], "e": segment["e"], "w": "", "p": 0.6}]
+        for word in words:
+            if not groups:
+                groups.append({"words": [word], "line": 0, "part": 0})
+                continue
+            current = groups[-1]
+            said = current["words"]
+            last = said[-1]
+            gap = word["s"] - last["e"]
+            stopped = last["w"][-1:] in ".?!" or not last["w"] or not word["w"]
+            if (stopped and (last["e"] - said[0]["s"] >= 2.0 or current["part"])) or (gap > 0.7 and stopped) or gap > 1.5:
+                groups.append({"words": [word], "line": current["line"] + 1, "part": 0})
+            elif gap > 0.7:  # a breath in the middle of a sentence
+                groups.append({"words": [word], "line": current["line"], "part": current["part"] + 1})
+            elif word["e"] - said[0]["s"] > longest:
+                carry = []
+                for index in range(len(said) - 2, 0, -1):
+                    pause = said[index + 1]["s"] - said[index]["e"] > 0.25
+                    if (said[index]["w"][-1:] in ",;:" or pause) and said[index]["e"] - said[0]["s"] >= 1.5:
+                        carry = said[index + 1:]
+                        del said[index + 1:]
+                        break
+                groups.append({"words": carry + [word], "line": current["line"], "part": current["part"] + 1})
+            else:
+                said.append(word)
+    return groups
+
+
 class Picker:
     """Hands out b-roll windows and talk takes without using the same moment twice."""
 
@@ -168,24 +213,8 @@ class Picker:
         for clip_id, clip in self.clips.items():
             if clip.get("kind") != "talk":
                 continue
-            groups: list[list[dict]] = []
-            for segment in self.analysis[clip_id]["segments"]:
-                if segment.get("retake"):
-                    continue
-                words = segment["words"] or [{"s": segment["s"], "e": segment["e"], "w": "", "p": 0.6}]
-                for word in words:
-                    current = groups[-1] if groups else None
-                    if current:
-                        gap = word["s"] - current[-1]["e"]
-                        length = current[-1]["e"] - current[0]["s"]
-                        ended = current[-1]["w"][-1:] in ".?!" and length >= 2.0
-                        if gap > 0.7 or ended or word["e"] - current[0]["s"] > longest:
-                            current = None
-                    if current is None:
-                        groups.append([word])
-                    else:
-                        current.append(word)
-            for group in groups:
+            for line in spoken_lines(self.analysis[clip_id]["segments"], longest):
+                group = line["words"]
                 start = max(0.0, group[0]["s"] - 0.12)
                 end = min(clip["duration"], group[-1]["e"] + 0.18)
                 if end - start < 0.8:
@@ -197,7 +226,7 @@ class Picker:
                     chunk.append(word)
                     pause = i + 1 < len(group) and group[i + 1]["s"] - word["e"] > 0.35
                     if len(chunk) >= per or word["w"][-1:] in ",.?!" or pause or i + 1 == len(group):
-                        text = " ".join(w["w"] for w in chunk).strip(" ,.")
+                        text = joined(chunk).strip(" ,.")
                         phrases.append({"s": chunk[0]["s"], "e": chunk[-1]["e"], "text": text})
                         chunk = []
                 sure = float(np.mean([w["p"] for w in group]))
@@ -209,7 +238,9 @@ class Picker:
                         "out": round(end, 2),
                         "phrases": phrases,
                         "score": round(score, 3),
-                        "text": " ".join(w["w"] for w in group).strip(),
+                        "text": joined(group),
+                        "line": line["line"],
+                        "part": line["part"],
                     }
                 )
         # The same line said again in a later clip is a retake too: keep the last one.
@@ -274,10 +305,11 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
 
     def talk(take: dict, role: str = "talk") -> dict:
         said = take["text"][:70]
+        label = "goes on" if take.get("part") else "says"
         return {
             "type": "talk", "clip": take["clip"], "in": take["in"], "out": take["out"], "role": role,
             "score": take["score"], "phrases": take["phrases"], "cutaways": [],
-            "reason": f'says: "{said}"' if said else "speech (no transcript)",
+            "reason": f'{label}: "{said}"' if said else "speech (no transcript)",
         }
 
     fixed = 0.0
@@ -308,10 +340,11 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
         elif kind == "card":
             beats.append({"type": "card", "dur": 1.5, "text": fill(section["text"]), "sub": fill(section.get("sub")), "role": "card", "reason": "title card"})
         elif kind == "cold_open":
-            short = [t for t in takes if t["out"] - t["in"] <= 6.0] or takes
+            opening = [t for t in takes if not t["part"]] or takes  # a hook is the start of a sentence
+            short = [t for t in opening if t["out"] - t["in"] <= 6.0] or opening
             if short:
                 best = max(short, key=lambda t: t["score"])
-                takes.remove(best)
+                takes = [t for t in takes if (t["clip"], t["line"]) != (best["clip"], best["line"])]
                 budget -= best["out"] - best["in"]
                 beats.append(talk(best, "hook"))
         elif kind == "body":
@@ -320,9 +353,13 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
             talk_budget = budget * ratio if use_talk else 0.0
             chosen, spent = [], 0.0
             for take in sorted(takes, key=lambda t: t["score"], reverse=True):
-                length = take["out"] - take["in"]
+                if take in chosen:
+                    continue
+                # the end of a sentence only goes in together with its beginning
+                whole = [t for t in takes if (t["clip"], t["line"]) == (take["clip"], take["line"]) and t["part"] < take["part"] and t not in chosen] + [take]
+                length = sum(t["out"] - t["in"] for t in whole)
                 if spent + length <= talk_budget or (not chosen and length <= budget):
-                    chosen.append(take)
+                    chosen += whole
                     spent += length
             chosen.sort(key=order)
             length = lengths[section.get("length", "broll")]
@@ -342,7 +379,12 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
             made = []
             if chosen:
                 slots = len(chosen)
-                share = [len(fill_windows) // slots + (1 if i < len(fill_windows) % slots else 0) for i in range(slots)]
+                # shots go between sentences, never between the two halves of one
+                gaps = [i for i in range(slots) if i + 1 == slots or not chosen[i + 1]["part"]
+                        or (chosen[i + 1]["clip"], chosen[i + 1]["line"]) != (chosen[i]["clip"], chosen[i]["line"])]
+                share = [0] * slots
+                for number in range(len(fill_windows)):
+                    share[gaps[number % len(gaps)]] += 1
                 queue = list(fill_windows)
                 for take, extra in zip(chosen, share):
                     beat = talk(take)

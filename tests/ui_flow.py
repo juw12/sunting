@@ -10,6 +10,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from sunting import __version__  # noqa: E402
+
 address = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8791/"
 out = Path(__file__).parent / "ui"
 out.mkdir(exist_ok=True)
@@ -21,8 +24,16 @@ def note(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (" - " + str(detail)[:160] if detail else ""), flush=True)
 
 
+def launch(play):
+    """SUNTING_BROWSER picks the browser: msedge (default, already on Windows), chromium, webkit or firefox."""
+    name = os.environ.get("SUNTING_BROWSER", "msedge")
+    if name in ("chromium", "webkit", "firefox"):
+        return getattr(play, name).launch()
+    return play.chromium.launch(channel=name)
+
+
 with sync_playwright() as play:
-    browser = play.chromium.launch(channel="msedge")
+    browser = launch(play)
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.on("console", lambda m: problems.append(f"console {m.type}: {m.text[:300]}") if m.type == "error" else None)
     page.on("pageerror", lambda e: problems.append(f"pageerror: {str(e)[:400]}"))
@@ -55,7 +66,7 @@ with sync_playwright() as play:
     # 1. what's new
     page.get_by_text("What's new").click()
     page.wait_for_selector("[role=dialog]")
-    note("version history opens inside the app", "0.2.0" in page.locator("[role=dialog]").inner_text())
+    note("version history opens inside the app", __version__ in page.locator("[role=dialog]").inner_text(), __version__)
     page.keyboard.press("Escape")
     page.wait_for_timeout(300)
     if page.locator("[role=dialog]").count():
@@ -236,3 +247,4 @@ real = [p for p in problems if "/media/" not in p]
 note("no console errors or failed requests", not real, "; ".join(real[:4]))
 failed = [name for name, ok, _ in notes if not ok]
 print(f"RESULT {len(notes) - len(failed)}/{len(notes)} passed; project {project_id}")
+sys.exit(1 if failed else 0)

@@ -47,7 +47,7 @@ It does not understand what is in the picture and it does not write a script. Th
 
 Four built-in looks: Founder POV (default), Clean daily, Night city, Mono documentary. Founder POV is my own reading of the fast founder-diary vlog format (quick hook, day counter card, talk over cutaways, big word-by-word captions). It is a starting point, not a copy of anyone's preset.
 
-Sony picture profiles: the clip's sidecar file (`C0001M01.XML`) says which gamma was used. When only the MP4 was copied off the card, the same data is read from inside the MP4. Rec.709 clips are used as they are. S-Log2, S-Log3 and HLG get an approximate contrast and saturation curve, not Sony's exact transform. For exact colour put a `.cube` LUT path in the project (`"lut"`).
+Sony picture profiles: the clip's sidecar file (`C0001M01.XML`) says which gamma was used. When only the MP4 was copied off the card, the same data is read from inside the MP4. Rec.709 clips are used as they are. S-Log2, S-Log3 and HLG clips are converted to a normal picture with the published formulas (Sony's S-Log technical summaries, BT.2100 for HLG) and the camera's colour gamut (S-Gamut for S-Log2, S-Gamut3.Cine for S-Log3, BT.2020 for HLG, or what the clip's metadata says), with a soft shoulder so highlights roll off instead of clipping. This is a technical transform, not Sony's own creative LUT; if you want that look, put a `.cube` LUT path in the project (`"lut"`) and it is used instead.
 
 ## Title engines
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 - 2026-12-09
+
+Exact Sony colour, whole sentences, field checks.
+
+- Colour: S-Log2, S-Log3 and HLG clips are now converted with Sony's and the BT.2100 published formulas and the camera's own colour gamut (S-Gamut, S-Gamut3.Cine, BT.2020), with a soft highlight shoulder. Before this it was an approximate curve. The maths is checked against the published grey and white levels, and ffmpeg's output is checked against the maths.
+- Log clips are scored, and shown on the Footage page, as they will look after the transform, not as the flat grey picture the camera wrote.
+- Talk: a sentence that is longer than the style allows is now split at its last comma or breath, not at the word where the time ran out. The end of a sentence is never used without its beginning, and no cutaway shot is put between the two halves. Found by running a real one-minute talk through the editor.
+- Captions: a web address is written as one word (science.nasa.gov), not spaced out.
+- Field checks: a second set of checks that runs on real machines and real recordings (the download unzipped and used on Windows and on a Mac, the phone page in Safari's engine and the iOS Simulator, the Android app in an emulator, a6400 S-Log3 and HLG camera files, real speech, a style learned from a video link). See the README for what each one found.
+- The browser walk-throughs run in Edge, Chromium or WebKit (SUNTING_BROWSER), so they work on a Mac too.
+
 ## 0.2.0 - 2026-12-09
 
 Real camera files, style match, phone review.
