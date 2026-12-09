@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "description": "Wraps the Sunting phone page (../phone) as an Android app. Built in CI from the release tag.",
   "dependencies": {
-    "@capacitor/android": "6.2.0",
+    "@capacitor/android": "6.2.2",
     "@capacitor/core": "6.2.0",
     "@capacitor/filesystem": "6.0.3",
     "@capacitor/share": "6.0.3"
