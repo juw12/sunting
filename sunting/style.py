@@ -25,9 +25,16 @@ DEFAULT = {
     "text": {
         "font": "Bahnschrift", "caps": True, "color": "#FFFFFF", "accent": "#F2B34A",
         "captions": True, "caption_words": 4, "title_size": 1.0,
+        "title_design": "rise", "caption_design": "pop",
     },
     "audio": {"nat_db": -20, "music_db": -16, "tick": True, "lufs": -14},
 }
+
+# How a title comes on: words rise from a mask over a line; dark words on a plate of the accent colour;
+# typed letter by letter with a cursor. How a caption reads: the whole phrase pops in; or the word being
+# said is shown in the accent colour.
+TITLE_DESIGNS = {"rise": "Rise", "block": "Plate", "type": "Typed"}
+CAPTION_DESIGNS = {"pop": "Whole phrase", "word": "Word being said"}
 
 PRESETS = [
     {
@@ -39,7 +46,7 @@ PRESETS = [
         "pace": {"montage": 0.7, "broll": 1.6, "talk_max": 7.0, "talk_ratio": 0.6, "cutaway_every": 4.0},
         "grade": {"contrast": 1.08, "saturation": 1.08, "warmth": 0.35, "split": 0.3, "fade": 0.035,
                   "rolloff": 0.03, "grain": 0.18, "vignette": 0.3},
-        "text": {"font": "Bahnschrift", "caps": True, "accent": "#F2B34A"},
+        "text": {"font": "Bahnschrift", "caps": True, "accent": "#F2B34A", "title_design": "block", "caption_design": "word"},
         "audio": {"tick": True},
     },
     {
@@ -59,7 +66,7 @@ PRESETS = [
         "grade": {"contrast": 1.16, "saturation": 0.95, "warmth": -0.3, "split": 0.5, "fade": 0.02,
                   "grain": 0.12, "vignette": 0.4},
         "frame": {"letterbox": 2.0},
-        "text": {"font": "Bahnschrift", "caps": True, "accent": "#5FE0FF"},
+        "text": {"font": "Bahnschrift", "caps": True, "accent": "#5FE0FF", "title_design": "type"},
     },
     {
         "id": "mono-doc",
@@ -117,6 +124,10 @@ def save_style(data: dict) -> dict:
     full.pop("preset", None)
     full.pop("refs", None)
     full["name"] = (full["name"] or "My style").strip()[:40]
+    if full["text"].get("title_design") not in TITLE_DESIGNS:
+        full["text"]["title_design"] = "rise"
+    if full["text"].get("caption_design") not in CAPTION_DESIGNS:
+        full["text"]["caption_design"] = "pop"
     wanted = core.slugify(full["id"] or full["name"])
     if wanted in {p["id"] for p in PRESETS}:
         wanted += "-mine"

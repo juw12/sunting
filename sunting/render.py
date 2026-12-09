@@ -185,6 +185,24 @@ def scrub_preview(project: dict, beat: dict, edl: dict, style: dict) -> dict:
     return {"file": name, "first": first, "last": last, "fps": fps}
 
 
+def caption_words(phrase: dict, text: str, dur: float) -> list[list]:
+    """When each word of a caption is said, in seconds from the caption's start. The times Whisper heard are
+    used while the caption still has the words it heard; a caption reworded on the board is spread by letters."""
+    words = text.split()
+    starts = [float(value) for value in phrase.get("w") or []]
+    if len(starts) != len(words):
+        letters = sum(len(word) for word in words) or 1
+        starts, run = [], 0
+        for word in words:
+            starts.append(dur * run / letters)
+            run += len(word)
+    placed, last = [], 0.0
+    for index, (start, word) in enumerate(zip(starts, words)):
+        last = 0.0 if index == 0 else max(last, min(start, dur))
+        placed.append([round(last, 3), word])
+    return placed
+
+
 def timeline(edl: dict, style: dict) -> dict:
     """Absolute times of every title, caption and tick, from the enabled beats."""
     caps = style["text"]["caps"]
@@ -208,7 +226,9 @@ def timeline(edl: dict, style: dict) -> dict:
                 start = max(clock, clock + phrase["s"] - beat["in"])
                 end = min(clock + length, clock + phrase["e"] - beat["in"] + 0.08)
                 if end - start > 0.12 and phrase["text"]:
-                    captions.append({"at": round(start, 3), "dur": round(end - start, 3), "text": shown(phrase["text"])})
+                    said = shown(phrase["text"])
+                    captions.append({"at": round(start, 3), "dur": round(end - start, 3), "text": said,
+                                     "words": caption_words(phrase, said, end - start)})
         clock += length
     titles.sort(key=lambda item: item["at"])
     for item, following in zip(titles, titles[1:] + [None]):
@@ -251,18 +271,50 @@ def write_ass(path: Path, marks: dict, style: dict, width: int, height: int) -> 
         look("Caption", caption_size, white, unit * 0.004, 2),
         look("Title", title_size, white, unit * 0.003, 5),
         look("Sub", round(unit * 0.042), accent, unit * 0.002, 5),
+        # the plate design: dark or light words on a box of the accent colour (border style 3 is a filled box)
+        f"Style: Plate,{text['font']},{title_size},{ass_color(engines.ink(text['accent']))},{white},{accent},{accent},"
+        f"-1,0,0,0,100,100,1,0,3,{unit * 0.022:.1f},0,5,{round(width * 0.07)},{round(width * 0.07)},{margin},1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     clean = lambda value: value.replace("{", "(").replace("}", ")").replace("\n", "\\N")
     middle = round(height * 0.46)
+    design = text.get("title_design", "rise")
+    tag = lambda colour: "&H" + colour[4:] + "&"  # a colour inside a line is written without the alpha byte
     for item in marks["titles"]:
         start, end = ass_time(item["at"]), ass_time(item["at"] + item["dur"])
-        lines.append(f"Dialogue: 1,{start},{end},Title,,0,0,0,,{{\\an5\\pos({width // 2},{middle})\\fad(90,160)}}{clean(item['text'])}")
+        place = f"\\an5\\pos({width // 2},{middle})"
+        if design == "block":
+            # the plate wipes in from the left: the clip box opens over a quarter of a second
+            wipe = f"\\clip(0,0,0,{height})\\t(0,260,\\clip(0,0,{width},{height}))"
+            lines.append(f"Dialogue: 1,{start},{end},Plate,,0,0,0,,{{{place}\\fad(0,160){wipe}}}{clean(item['text'])}")
+        elif design == "type":
+            step = engines.type_step(item["text"])
+            typed = "".join(
+                clean(letter) if letter.isspace() else
+                f"{{\\alpha&HFF&\\t({round(index * step * 1000)},{round(index * step * 1000) + 1},\\alpha&H00&)}}{clean(letter)}"
+                for index, letter in enumerate(item["text"])
+            )
+            lines.append(f"Dialogue: 1,{start},{end},Title,,0,0,0,,{{{place}\\fad(0,160)}}{typed}")
+        else:
+            lines.append(f"Dialogue: 1,{start},{end},Title,,0,0,0,,{{{place}\\fad(90,160)}}{clean(item['text'])}")
         if item["sub"]:
-            lower = middle + round(title_size * 0.78)
+            lower = middle + round(title_size * (1.0 if design == "block" else 0.78))
             lines.append(f"Dialogue: 1,{start},{end},Sub,,0,0,0,,{{\\an5\\pos({width // 2},{lower})\\fad(200,160)}}{clean(item['sub'])}")
     for item in marks["captions"]:
-        lines.append(f"Dialogue: 0,{ass_time(item['at'])},{ass_time(item['at'] + item['dur'])},Caption,,0,0,0,,{clean(item['text'])}")
+        words = item.get("words") or []
+        if text.get("caption_design") != "word" or len(words) < 2:
+            lines.append(f"Dialogue: 0,{ass_time(item['at'])},{ass_time(item['at'] + item['dur'])},Caption,,0,0,0,,{clean(item['text'])}")
+            continue
+        # one line per word: the same phrase each time, with the word being said in the accent colour
+        for index, (begin, _) in enumerate(words):
+            until = words[index + 1][0] if index + 1 < len(words) else item["dur"]
+            if ass_time(item["at"] + begin) == ass_time(item["at"] + until):
+                continue
+            said = " ".join(
+                f"{{\\c{tag(accent)}}}{clean(word)}{{\\c{tag(white)}}}" if spot == index else clean(word)
+                for spot, (_, word) in enumerate(words)
+            )
+            lines.append(f"Dialogue: 0,{ass_time(item['at'] + begin)},{ass_time(item['at'] + until)},Caption,,0,0,0,,{said}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 

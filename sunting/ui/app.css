@@ -200,3 +200,17 @@ legend { font: 600 12px var(--font-mono); letter-spacing: 0.08em; text-transform
 table.numbers { border-collapse: collapse; width: 100%; font-size: 14px; }
 table.numbers th, table.numbers td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
 table.numbers th { font-weight: 600; color: var(--muted); }
+
+/* Style Lab: a sketch of the chosen title design */
+.title-demo { margin-top: 12px; display: grid; place-items: center; align-content: center; gap: 6px; height: 112px; border-radius: var(--radius);
+  background: linear-gradient(135deg, #2a2f36, #14171b); color: #fff; font-weight: 700; overflow: hidden; }
+.title-demo .demo-line { display: inline-block; position: relative; overflow: hidden; padding: 3px 10px; font-size: 30px; line-height: 1.05; }
+.title-demo .demo-word { display: inline-block; white-space: nowrap; animation: demo-rise 2.8s cubic-bezier(.2, .9, .2, 1) infinite; }
+.title-demo .demo-sub { font-size: 12px; letter-spacing: .12em; color: var(--demo-accent); }
+.title-demo.block .demo-line { background: var(--demo-accent); color: var(--demo-ink); animation: demo-wipe 2.8s cubic-bezier(.2, .9, .2, 1) infinite; }
+.title-demo.block .demo-sub { background: rgba(0, 0, 0, .66); color: #fff; padding: 3px 8px; }
+.title-demo.type .demo-word { overflow: hidden; border-right: 3px solid var(--demo-accent); padding-right: 3px; animation: demo-type 2.8s steps(6) infinite; }
+@keyframes demo-rise { 0% { transform: translateY(115%); } 16%, 100% { transform: translateY(0); } }
+@keyframes demo-wipe { 0% { clip-path: inset(0 100% 0 0); } 12%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes demo-type { 0% { max-width: 0; } 24%, 100% { max-width: 7em; } }
+@media (prefers-reduced-motion: reduce) { .title-demo .demo-line, .title-demo .demo-word { animation: none; } }

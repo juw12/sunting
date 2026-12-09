@@ -227,7 +227,8 @@ class Picker:
                     pause = i + 1 < len(group) and group[i + 1]["s"] - word["e"] > 0.35
                     if len(chunk) >= per or word["w"][-1:] in ",.?!" or pause or i + 1 == len(group):
                         text = joined(chunk).strip(" ,.")
-                        phrases.append({"s": chunk[0]["s"], "e": chunk[-1]["e"], "text": text})
+                        phrases.append({"s": chunk[0]["s"], "e": chunk[-1]["e"], "text": text,
+                                        "w": [round(said["s"] - chunk[0]["s"], 2) for said in chunk]})
                         chunk = []
                 sure = float(np.mean([w["p"] for w in group]))
                 score = 0.4 * sure + 0.4 * self.visual_score(clip_id, start, end) + 0.2 * min((end - start) / 4, 1)

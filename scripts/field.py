@@ -4,6 +4,7 @@
     python scripts/field.py speech <video file or link> --words nasa,science --out field-out
     python scripts/field.py learn <video link>
     python scripts/field.py cuts <video link>
+    python scripts/field.py titles --engines builtin,remotion,hyperframes --out field-out   (the two engines need Node)
     python scripts/field.py drive <public Google Drive folder id> <folder> --limit 2   (needs: pip install gdown)
 
 Each command prints PASS / FAIL lines and a RESULT line, and exits 1 when a check failed.
@@ -194,6 +195,11 @@ def speech(args) -> int:
     note("no cut is the end of a sentence without its beginning", not loose, loose)
     marks = render.timeline(project["edl"], style.get_style("founder-pov"))
     note("captions follow the words", len(marks["captions"]) >= len(talk), f"{len(marks['captions'])} caption lines, first: {marks['captions'][0]['text'] if marks['captions'] else ''}")
+    phrases = [phrase for beat in talk for phrase in beat.get("phrases", [])]
+    heard_times = [phrase for phrase in phrases if len(phrase.get("w", [])) == len(phrase["text"].split())]
+    in_order = all(len(c["words"]) == len(c["text"].split()) and all(a[0] <= b[0] <= c["dur"] for a, b in zip(c["words"], c["words"][1:])) for c in marks["captions"])
+    note("every caption knows when each of its words is said", in_order and len(heard_times) >= 0.8 * len(phrases),
+         f"{len(heard_times)} of {len(phrases)} phrases use the times Whisper heard; the rest are spread by letters")
     note("the talk is cut into a video", Path(record["path"]).is_file() and record["seconds"] > 3, f"{record['seconds']} s from {clip['duration']} s")
     if marks["captions"]:
         first = marks["captions"][0]
@@ -273,6 +279,124 @@ def drive(args) -> int:
     return finish()
 
 
+def titles(args) -> int:
+    """The three title designs and the two caption designs, drawn by each title engine on the same marks.
+
+    One short video per engine and design: a day card (its number rolls), the same words as a plain title
+    (no roll), then a caption with a time for every word. Measured on the frames, and laid out as a sheet to look at.
+    """
+    from sunting import engines
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="sunting-titles-"))
+    width, height, fps, seconds = 540, 960, 25, 5.0
+    said = [[0.0, "THIS"], [0.3, "IS"], [0.55, "DAY"], [0.9, "TWELVE"]]
+    marks = {
+        "titles": [{"at": 0.2, "dur": 1.5, "text": "DAY 12", "sub": "9 DEC", "card": True},
+                   {"at": 2.0, "dur": 1.5, "text": "DAY 12", "sub": "9 DEC", "card": False}],
+        "captions": [{"at": 3.6, "dur": 1.2, "text": "THIS IS DAY TWELVE", "words": said}],
+        "ticks": [], "seconds": seconds,
+    }
+    wanted = [name for name in args.engines.split(",") if name]
+    for name in wanted:
+        if name != "builtin" and not engines.ready(name):
+            engines.install(name)
+    state = {row["id"]: row for row in engines.status()}
+    note("the title engines asked for are ready", all(state[name]["ready"] for name in wanted), {name: state[name]["note"] or "ready" for name in wanted})
+    core.ffmpeg(["-y", "-f", "lavfi", "-i", f"color=c=0x30363d:s={width}x{height}:r={fps}:d={seconds}", "-c:v", "libx264", "-crf", "12",
+                 "-pix_fmt", "yuv420p", str(work / "plain.mp4")])
+
+    def frames_of(path: Path) -> list[np.ndarray]:
+        reader, found = cv2.VideoCapture(str(path)), []
+        while True:
+            ok, picture = reader.read()
+            if not ok:
+                break
+            found.append(picture)
+        reader.release()
+        return found
+
+    accent_of = lambda look: np.array([int(look["text"]["accent"][spot:spot + 2], 16) for spot in (5, 3, 1)], np.int16)  # BGR
+    band = slice(round(height * 0.30), round(height * 0.62))   # where a title is drawn
+    lower = slice(round(height * 0.66), round(height * 0.90))  # where a caption is drawn
+    rows, settled, moving = {}, {}, {}
+    for name in wanted:
+        for design in style.TITLE_DESIGNS:
+            look = json.loads(json.dumps(style.get_style("founder-pov")))
+            look["text"].update(title_design=design, caption_design="pop" if design == "rise" else "word")
+            target, key = work / f"titles-{name}-{design}.mp4", f"{name} / {design}"
+            try:
+                if name == "builtin":
+                    render.write_ass(work / "overlay.ass", marks, look, width, height)
+                    inputs, graph = ["-i", "plain.mp4"], "[0:v]ass=overlay.ass[v]"
+                else:
+                    layer = engines.overlay_video(name, marks, look, width, height, fps, work)
+                    inputs, graph = ["-i", "plain.mp4", "-i", str(layer)], f"[1:v]fps={fps}[titles];[0:v][titles]overlay=0:0:format=auto:eof_action=pass[v]"
+                core.ffmpeg(["-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
+                             "-r", str(fps), "-t", f"{seconds:.3f}", target.name], cwd=work)
+                pictures = frames_of(target)
+            except Exception as error:  # an engine that cannot draw is a failed check, and the others still run
+                note(f"{key}: drawn", False, str(error)[-200:])
+                continue
+            note(f"{key}: every frame is there", len(pictures) == round(seconds * fps), f"{len(pictures)} frames")
+            if len(pictures) < round(seconds * fps):
+                continue
+            at = lambda moment: pictures[round(moment * fps)].astype(np.int16)
+            ground = at(1.85)  # between the two titles nothing is drawn
+            lit = lambda picture, part: float((np.abs(picture[part] - ground[part]).max(axis=2) > 40).mean())
+            accent = accent_of(look)
+            tinted = lambda picture, part: np.abs(picture[part] - accent).max(axis=2) < 56
+            card, plain = marks["titles"]
+            rest = lit(at(card["at"] + 1.1), band)
+            row = {"title share of the band": round(rest, 4)}
+            note(f"{key}: the title is on the picture", rest > 0.01, f"{rest:.1%} of the title band")
+            plate = float(tinted(at(card["at"] + 1.1), band).mean())
+            row["accent share of the band"] = round(plate, 4)
+            if design == "block":
+                note(f"{key}: the words sit on a plate of the accent colour", plate > 0.06, f"{plate:.1%} of the title band is the accent colour")
+            else:
+                note(f"{key}: no plate in this design", plate < 0.05, f"{plate:.1%} of the title band is the accent colour")
+            if design == "type":
+                early = lit(at(card["at"] + 0.06), band)
+                row["share two letters in"] = round(early, 4)
+                note(f"{key}: the title is typed, letters first few then all", 0 < early < 0.7 * rest, f"{early:.2%} after two letters, {rest:.2%} written")
+            else:
+                # the card and the plain title are the same words drawn the same way; only the card's number rolls
+                before = float((np.abs(at(card["at"] + 0.4)[band] - at(plain["at"] + 0.4)[band]).max(axis=2) > 40).mean())
+                after = float((np.abs(at(card["at"] + 1.1)[band] - at(plain["at"] + 1.1)[band]).max(axis=2) > 40).mean())
+                row["roll difference before / after"] = [round(before, 4), round(after, 4)]
+                if name == "builtin":
+                    note(f"{key}: no rolling number in the built-in engine, as the app says", before < 0.002 and after < 0.002, f"{before:.2%} then {after:.2%}")
+                else:
+                    note(f"{key}: the day number rolls up from the one before", before > 0.003 and after < before / 3,
+                         f"{before:.2%} of the band differs from the plain title before the roll, {after:.2%} after it")
+            caption = marks["captions"][0]
+            first, last = tinted(at(caption["at"] + 0.15), lower), tinted(at(caption["at"] + 1.05), lower)
+            shown = lit(at(caption["at"] + 0.6), lower)
+            if look["text"]["caption_design"] == "word":
+                moved = float(np.nonzero(last)[1].mean() - np.nonzero(first)[1].mean()) if first.any() and last.any() else 0.0
+                row["accent word moved px"] = round(moved, 1)
+                note(f"{key}: the word being said is in the accent colour and moves along the caption", moved > width * 0.15,
+                     f"the accent colour moved {moved:.0f} px to the right between the first and the last word")
+            else:
+                share = float(first.mean() + last.mean())
+                row["caption share"] = round(shown, 4)
+                note(f"{key}: the caption is one colour when the whole phrase is shown", shown > 0.01 and share < 0.002, f"{shown:.1%} caption, {share:.2%} accent")
+            rows[key] = row
+            cell = lambda moments: np.vstack([pictures[round(moments[0] * fps)][band], pictures[round(moments[1] * fps)][lower]])
+            settled[key] = cell((card["at"] + 1.1, caption["at"] + 0.4))
+            moving[key] = cell((card["at"] + 0.3, caption["at"] + 1.05))
+    for label, cells in (("titles-sheet.png", settled), ("titles-moving.png", moving)):
+        grid = [[cells.get(f"{name} / {design}") for design in style.TITLE_DESIGNS] for name in wanted]
+        blank = np.zeros_like(next(iter(cells.values()))) if cells else None
+        if blank is not None:
+            cv2.imwrite(str(out / label), np.vstack([np.hstack([cell if cell is not None else blank for cell in line]) for line in grid]))
+    core.write_json(out / "titles.json", {"engines": wanted, "designs": list(style.TITLE_DESIGNS), "numbers": rows})
+    shutil.rmtree(work, ignore_errors=True)
+    return finish()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -297,8 +421,11 @@ def main() -> int:
     four.add_argument("id")
     four.add_argument("folder")
     four.add_argument("--limit", type=int, default=2)
+    six = sub.add_parser("titles")
+    six.add_argument("--engines", default="builtin,remotion,hyperframes")
+    six.add_argument("--out", default="field-out")
     args = parser.parse_args()
-    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts}[args.command](args)
+    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts, "titles": titles}[args.command](args)
 
 
 if __name__ == "__main__":

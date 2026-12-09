@@ -95,11 +95,18 @@ with sync_playwright() as play:
     slider.evaluate("(el) => { el.value = -0.6; el.dispatchEvent(new Event('input', {bubbles: true})); }")
     until("(old) => document.getElementById('still-after').src !== old", arg=first)
     note("moving a slider redraws the graded frame", True)
+    page.locator('select[data-key="text.title_design"]').select_option("type")
+    page.locator('select[data-key="text.caption_design"]').select_option("word")
+    sketch = page.locator("#title-demo").get_attribute("class")
     page.locator('input[data-key="look.name"]').fill("Juwen cool")
     page.locator("#save-look").click()
     page.wait_for_timeout(1200)
     styles = [s["name"] for s in api("state")["styles"]]
     note("the tuned look is saved as a style of my own", "Juwen cool" in styles, styles)
+    kept = next((s["text"] for s in api("state")["styles"] if s["name"] == "Juwen cool"), {})
+    note("a title design and a caption design are chosen, sketched and saved with the style",
+         kept.get("title_design") == "type" and kept.get("caption_design") == "word" and "type" in (sketch or ""),
+         [kept.get("title_design"), kept.get("caption_design"), sketch])
 
     # 3b. learn a style from a reference file, then see how close it is on my own footage
     clips_folder = Path(api("project/" + project_id)["footage"])

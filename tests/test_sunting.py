@@ -700,3 +700,110 @@ def test_the_end_of_a_sentence_is_never_used_without_its_beginning(project, monk
                 assert before["type"] == "talk" and before["clip"] == beat["clip"] and abs(before["out"] - beat["in"]) < 0.6, template["id"]
                 seen += 1
     assert seen, "no template used the second half, so nothing was checked"
+
+
+# ---------- 0.5.0: title designs and captions that follow the voice
+DAY_MARKS = {
+    "titles": [{"at": 0.2, "dur": 1.5, "text": "DAY 12", "sub": "9 DEC", "card": True},
+               {"at": 2.0, "dur": 1.5, "text": "DAY 12", "sub": "", "card": False}],
+    "captions": [{"at": 3.6, "dur": 1.2, "text": "THIS IS DAY TWELVE",
+                  "words": [[0.0, "THIS"], [0.3, "IS"], [0.55, "DAY"], [0.9, "TWELVE"]]}],
+    "ticks": [], "seconds": 5.0,
+}
+
+
+def designed(title_design: str, caption_design: str) -> dict:
+    look = json.loads(json.dumps(style.get_style("founder-pov")))
+    look["text"].update(title_design=title_design, caption_design=caption_design)
+    return look
+
+
+def test_every_title_design_is_drawn_by_the_built_in_engine(tmp_path):
+    drawn = {}
+    for design in style.TITLE_DESIGNS:
+        render.write_ass(tmp_path / f"{design}.ass", DAY_MARKS, designed(design, "pop"), 540, 960)
+        drawn[design] = [line for line in (tmp_path / f"{design}.ass").read_text(encoding="utf-8").splitlines() if line.startswith("Dialogue: 1")]
+    plates = [line for line in drawn["block"] if ",Plate," in line]
+    assert len(plates) == 2 and all("\\clip(" in line for line in plates)  # both titles on a plate that wipes in
+    typed = [line for line in drawn["type"] if ",Title," in line]
+    assert [line.count("\\alpha&HFF&") for line in typed] == [5, 5]  # D, A, Y, 1, 2: every letter waits its turn
+    assert not any(",Plate," in line or "\\alpha&HFF&" in line for line in drawn["rise"])
+    # the three designs are three different drawings of the same marks
+    assert len({tuple(lines) for lines in drawn.values()}) == 3
+
+
+def test_a_word_caption_is_one_line_per_word_with_only_that_word_in_the_accent(tmp_path):
+    look = designed("rise", "word")
+    render.write_ass(tmp_path / "word.ass", DAY_MARKS, look, 540, 960)
+    lines = [line for line in (tmp_path / "word.ass").read_text(encoding="utf-8").splitlines() if line.startswith("Dialogue: 0")]
+    accent = "\\c&H" + render.ass_color(look["text"]["accent"])[4:] + "&"
+    assert len(lines) == 4 and all(line.count(accent) == 1 for line in lines)
+    said = [line.split(accent + "}")[1].split("{")[0] for line in lines]
+    assert said == ["THIS", "IS", "DAY", "TWELVE"]
+    starts = [line.split(",")[1] for line in lines]
+    assert starts == sorted(starts) and len(set(starts)) == 4
+    # the whole phrase at once is one line with no accent in it
+    render.write_ass(tmp_path / "pop.ass", DAY_MARKS, designed("rise", "pop"), 540, 960)
+    whole = [line for line in (tmp_path / "pop.ass").read_text(encoding="utf-8").splitlines() if line.startswith("Dialogue: 0")]
+    assert len(whole) == 1 and accent not in whole[0]
+
+
+def test_every_title_design_is_drawn_by_the_page_engine():
+    pages = {}
+    for design in style.TITLE_DESIGNS:
+        data = engines.spec(DAY_MARKS, designed(design, "word"), 540, 960, 25)
+        assert data["titleDesign"] == design and data["captionDesign"] == "word"
+        pages[design] = engines.hyperframes_page(data)
+    assert pages["block"].count('class="plate"') == 2 and 'class="plate"' not in pages["rise"]
+    assert pages["type"].count('class="ch"') == 12 and pages["type"].count('class="cursor"') == 2
+    for design in ("rise", "block"):
+        # only the card's number rolls, up from the day before
+        assert pages[design].count('class="roll"') == 1
+        assert 'class="new">12<' in pages[design] and 'class="old">11<' in pages[design]
+    assert 'class="roll"' not in pages["type"]
+    for page in pages.values():
+        assert page.count('class="cw"') == 4  # one span for every word of the caption
+    plain = engines.hyperframes_page(engines.spec(DAY_MARKS, designed("rise", "pop"), 540, 960, 25))
+    assert 'class="cw"' not in plain
+
+
+def test_a_day_card_rolls_only_when_it_ends_in_a_number():
+    assert engines.counted({"text": "DAY 12", "card": True}) == ("DAY", 12)
+    assert engines.counted({"text": "DAY 12", "card": False}) is None  # a title over footage does not roll
+    assert engines.counted({"text": "THE END", "card": True}) is None
+    assert engines.counted({"text": "DAY 0", "card": True}) is None  # nothing comes before zero
+    assert engines.ink("#F2B34A") != engines.ink("#102030")  # dark words on a light plate, light on a dark one
+
+
+def test_caption_words_follow_the_voice_and_survive_a_reworded_caption():
+    heard = render.caption_words({"w": [0.0, 0.31, 0.58, 0.92]}, "THIS IS DAY TWELVE", 1.2)
+    assert heard == [[0.0, "THIS"], [0.31, "IS"], [0.58, "DAY"], [0.92, "TWELVE"]]
+    # reworded on the board: the heard times no longer fit, so the words are spread by their letters
+    spread = render.caption_words({"w": [0.0, 0.31, 0.58, 0.92]}, "THIS IS DAY NUMBER TWELVE", 1.2)
+    times = [at for at, _ in spread]
+    assert len(spread) == 5 and times[0] == 0.0 and times == sorted(times) and times[-1] < 1.2
+    # a time past the end of the caption, or out of order, never runs backwards or past the end
+    odd = [at for at, _ in render.caption_words({"w": [0.2, 0.1, 9.0]}, "A B C", 1.0)]
+    assert odd[0] == 0.0 and odd == sorted(odd) and odd[-1] <= 1.0
+    edl = {"fps": 25, "beats": [{"type": "talk", "clip": "a", "in": 1.0, "out": 3.0,
+                                 "phrases": [{"s": 1.2, "e": 2.4, "text": "this is day twelve", "w": [0.0, 0.31, 0.58, 0.92]}]}]}
+    caption = render.timeline(edl, style.get_style("founder-pov"))["captions"][0]
+    assert [word for _, word in caption["words"]] == caption["text"].split()
+
+
+def test_word_times_are_kept_when_the_board_saves_and_a_style_keeps_only_known_designs(planned):
+    project = core.load_project(planned["id"])
+    clip = project["clips"][0]
+    talk = {"id": "t1", "type": "talk", "clip": clip["id"], "in": 0.0, "out": 1.5,
+            "phrases": [{"s": 0.1, "e": 1.2, "text": "hello there", "w": [0.0, 0.42]},
+                        {"s": 1.2, "e": 1.4, "text": "odd", "w": ["x"]}]}
+    saved = server.clean_edl(project, {"beats": [talk]})["beats"][0]["phrases"]
+    assert saved[0]["w"] == [0.0, 0.42] and saved[1]["w"] == []
+    look = designed("spin", "karaoke")
+    look["name"] = "Design check"
+    kept = style.save_style(look)
+    assert (kept["text"]["title_design"], kept["text"]["caption_design"]) == ("rise", "pop")
+    look["text"].update(title_design="type", caption_design="word")
+    kept = style.save_style(look)
+    assert (style.get_style(kept["id"])["text"]["title_design"], style.get_style(kept["id"])["text"]["caption_design"]) == ("type", "word")
+    style.delete_style(kept["id"])
