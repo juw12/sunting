@@ -3,17 +3,17 @@ name: field checks
 # What the unit tests cannot show, done on real machines and real recordings:
 #   the download as a user gets it, unzipped and used on Windows and on a Mac (Chromium, and Safari's engine);
 #   the phone page in Safari's engine at iPhone size and in the iOS Simulator; the Android app in an emulator;
-#   a6400 S-Log3 and HLG camera files; real speech; a style learned from a video link;
+#   a6400 S-Log3 and HLG camera files; real speech; a whole card (two takes, shots, spoiled shots); a style learned from a video link;
 #   the title designs drawn by all three title engines (built-in, Remotion, HyperFrames).
 # Started by hand: Actions > field checks > Run workflow ("only" runs a single job).
 on:
   workflow_dispatch:
     inputs:
       only:
-        description: one job (desktop, iphone, android, footage, speech, learn, titles) or all
+        description: one job (desktop, iphone, android, footage, speech, card, learn, titles) or all
         type: choice
         default: all
-        options: [all, desktop, iphone, android, footage, speech, learn, titles]
+        options: [all, desktop, iphone, android, footage, speech, card, learn, titles]
 
 permissions:
   contents: read
@@ -256,6 +256,40 @@ jobs:
           name: speech
           path: field-out
           retention-days: 7
+
+  card:
+    if: inputs.only == 'all' || inputs.only == 'card'
+    name: a whole card (two takes of a talk, a6400 shots, two spoiled shots)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUNTING_HOME: ${{ github.workspace }}/field-home
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          python -m pip install -r requirements.txt gdown
+      - name: Three camera files from a public sample folder (someone else's footage, used for this test only)
+        run: python scripts/field.py drive 1QDjr0Q81QSkAy2har8LbwfZ-ZV7ujCKh raw --limit 3
+      - name: Plan and cut the card, then check the order, the second take, the spoiled shots and the sound under the captions
+        run: >
+          python scripts/field.py card
+          "https://commons.wikimedia.org/wiki/Special:FilePath/How_Can_I_Get_Involved_with_NASA_Science.webm"
+          raw --out field-out
+      # Stills of someone else's footage: kept one day so the picture can be looked at, then deleted.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: footage-card
+          path: field-out
+          retention-days: 1
 
   learn:
     if: inputs.only == 'all' || inputs.only == 'learn'

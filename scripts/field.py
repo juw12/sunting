@@ -2,6 +2,7 @@
 
     python scripts/field.py footage <folder> --camera ILCE-6400 --transform slog3 --out field-out
     python scripts/field.py speech <video file or link> --words nasa,science --out field-out
+    python scripts/field.py card <talk file or link> <folder of camera clips> --out field-out   (a whole card: two takes, shots, two spoiled shots)
     python scripts/field.py learn <video link>
     python scripts/field.py cuts <video link>
     python scripts/field.py titles --engines builtin,remotion,hyperframes --out field-out   (the two engines need Node)
@@ -304,6 +305,204 @@ def tail(args) -> int:
     return finish()
 
 
+def sound(path, at: float, seconds: float, rate: int = 8000) -> np.ndarray:
+    """A stretch of a file's sound as numbers (one channel)."""
+    done = subprocess.run(
+        [core.tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-ss", f"{max(at, 0.0):.3f}", "-t", f"{seconds:.3f}", "-i", str(path),
+         "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+        capture_output=True, creationflags=core.NO_WINDOW,
+    )
+    return np.frombuffer(done.stdout, np.int16).astype(np.float32)
+
+
+def heard_at(video, moment: float, clip, said: float, reach: float = 0.3, span: float = 0.8, rate: int = 8000):
+    """Where in the clip the sound of the finished video at `moment` comes from, as seconds away from `said`, and how alike the two are (1 = the same)."""
+    piece = sound(video, moment, span, rate)
+    around = sound(clip, said - reach, span + 2 * reach, rate)
+    if len(piece) < rate * span * 0.8 or len(around) <= len(piece):
+        return None
+    piece = piece - piece.mean()
+    best = (0, -1.0)
+    for shift in range(0, len(around) - len(piece) + 1, 8):
+        other = around[shift:shift + len(piece)]
+        other = other - other.mean()
+        size = float(np.linalg.norm(piece) * np.linalg.norm(other))
+        alike = float(piece @ other) / size if size else 0.0
+        if alike > best[1]:
+            best = (shift, alike)
+    return round(best[0] / rate - min(reach, said), 3), round(best[1], 2)
+
+
+def card(args) -> int:
+    """A whole card: a talk, its second half said again in a second clip, camera files as shots, and two shots spoiled on purpose."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="sunting-field-"))
+    source = fetch(args.source, work)
+    shots = sorted(ingest.scan(args.folder), key=lambda p: p.stat().st_size)[: args.limit]
+    note("camera clips found", len(shots) >= 2, f"{len(shots)} used from {args.folder}")
+    if len(shots) < 2:
+        return finish()
+    encode = ["-vf", "scale=-2:720", "-r", "25", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k"]
+    job = core.QuietJob(echo=False)
+
+    # listen once, to find where sentences start and end: the clips are cut there, as a person stops and starts the camera
+    first = work / "first"
+    first.mkdir()
+    core.ffmpeg(["-y", "-i", str(source), "-t", str(args.seconds + 8), *encode, str(first / "C0001.MP4")])
+    listen = ingest.new_project("field card listen", str(first))
+    ingest.ingest(listen, job)
+    analyze.analyze(listen, job, args.whisper, None)
+    words = [word for segment in analyze.load(listen, listen["clips"][0]["id"])["segments"] for word in segment["words"]]
+    joins = [(a, b) for a, b in zip(words, words[1:]) if a["w"][-1:] in ".?!"]
+    ends = [(a, b) for a, b in joins if args.seconds - 8 <= a["e"] <= args.seconds + 6]
+    note("the talk has a sentence end to stop the camera at", bool(ends), f"{len(words)} words, {len(joins)} sentence ends")
+    if not ends:
+        return finish()
+    last, following = min(ends, key=lambda pair: abs(pair[0]["e"] - args.seconds))
+    stop = round(min(last["e"] + 0.5, (last["e"] + following["s"]) / 2 if following["s"] - last["e"] < 1.0 else last["e"] + 0.5), 2)
+    middles = [(a, b) for a, b in joins if 0.3 * stop <= b["s"] <= 0.7 * stop]
+    note("the talk has a sentence start to take again from", bool(middles))
+    if not middles:
+        return finish()
+    before, again = min(middles, key=lambda pair: abs(pair[1]["s"] - stop / 2))
+    start = round(max((before["e"] + again["s"]) / 2, again["s"] - 0.3), 2)
+    repeated = planner.joined([word for word in words if start <= word["s"] and word["e"] <= stop])
+    print(json.dumps({"first take": [0, stop], "second take": [start, stop], "said twice": repeated}), flush=True)
+
+    clips = work / "card"
+    clips.mkdir()
+    core.ffmpeg(["-y", "-i", str(source), "-t", str(stop), *encode, str(clips / "C0001.MP4")])
+    core.ffmpeg(["-y", "-i", str(source), "-ss", str(start), "-t", str(round(stop - start, 2)), *encode, str(clips / "C0002.MP4")])
+    for path in shots:
+        shutil.copyfile(path, clips / path.name)
+        sidecar = path.with_name(path.stem + "M01.XML")
+        if sidecar.exists():
+            shutil.copyfile(sidecar, clips / sidecar.name)
+    # two shots spoiled on purpose (this check's doing, not the camera's): one out of focus, one far too dark
+    spoiled = {"C9001.MP4": ("out of focus", shots[0], "scale=1920:-2,gblur=sigma=12"), "C9002.MP4": ("far too dark", shots[1], "scale=1920:-2,eq=brightness=-0.45")}
+    for name, (_, path, chain) in spoiled.items():
+        core.ffmpeg(["-y", "-i", str(path), "-t", "6", "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", str(clips / name)])
+        sidecar = path.with_name(path.stem + "M01.XML")
+        if sidecar.exists():
+            shutil.copyfile(sidecar, clips / (Path(name).stem + "M01.XML"))
+
+    project, counted, record = edit(clips, "field card", "day-diary", args.whisper)
+    look = style.get_style("founder-pov")
+    by_id = {clip["id"]: clip for clip in project["clips"]}
+    name_of = lambda clip_id: by_id[clip_id]["name"]
+    table = {clip["name"]: {"kind": clip["kind"], "score": clip.get("score"), "seconds": clip["duration"]} for clip in project["clips"]}
+    print(json.dumps({"clips": table}), flush=True)
+    talks = ("C0001.MP4", "C0002.MP4")
+    note("the two takes are seen as talk and every other clip as a shot",
+         all(table[name]["kind"] == "talk" for name in talks) and all(row["kind"] == "broll" for name, row in table.items() if name not in talks), counted)
+    good = [table[path.name]["score"] for path in shots]
+    for name, (what, _, _) in spoiled.items():
+        note(f"the shot that is {what} gets a lower picture score than every camera clip", table[name]["score"] < min(good), f"{table[name]['score']} against {good}")
+
+    beats = [beat for beat in project["edl"]["beats"] if beat.get("enabled", True)]
+    for beat in beats:
+        where = f"{name_of(beat['clip'])} {beat['in']}-{beat['out']}" if beat["type"] != "card" else beat["text"]
+        print(f"  {beat['id']:>4} {beat['role']:<6} {beat['type']:<5} {where}  | {beat.get('reason', '')[:90]}", flush=True)
+    used = [(name_of(beat["clip"]), beat["in"], beat["out"]) for beat in beats if beat["type"] == "broll"]
+    used += [(name_of(cut["clip"]), cut["in"], cut["out"]) for beat in beats for cut in beat.get("cutaways", [])]
+    offered = {name_of(spare["clip"]) for beat in beats for spare in beat.get("alts", [])}
+    for name, (what, _, _) in spoiled.items():
+        note(f"the shot that is {what} is left out of the edit", name not in {row[0] for row in used}, sorted({row[0] for row in used}))
+        note(f"the shot that is {what} is not offered as a swap either", name not in offered, sorted(offered))
+    twice = [(a, b) for index, a in enumerate(used) for b in used[index + 1:] if a[0] == b[0] and a[1] < b[2] - 0.01 and b[1] < a[2] - 0.01]
+    note("no moment of a shot is used twice", not twice, twice[:3])
+
+    roles = [beat["role"] for beat in beats]
+    opening = roles[: roles.index("card")] if "card" in roles else []
+    note("the edit opens on three shots", opening == ["hook"] * 3 and all(beat["type"] == "broll" for beat in beats[:3]), roles[:5])
+    day = next((beat for beat in beats if beat["type"] == "card"), None)
+    note("then comes the DAY card", day is not None and day["text"] == "DAY 1" and roles.index("card") == len(opening), day and [day["text"], day.get("sub")])
+    body = beats[roles.index("card") + 1:-1] if "card" in roles else []
+    talk = [beat for beat in body if beat["type"] == "talk"]
+    between = [beat for beat in body if beat["type"] == "broll"]
+    over = [cut for beat in talk for cut in beat.get("cutaways", [])]
+    note("then the talk, with shots between the lines or over them", len(talk) >= 2 and len(between) + len(over) >= 1 and len(talk) + len(between) == len(body),
+         f"{len(talk)} talk cuts, {len(between)} shots between, {len(over)} shots over the talk")
+    note("it closes on one shot", roles[-1] == "outro" and beats[-1]["type"] == "broll", roles[-3:])
+    note("every cut says why it is there", all(beat.get("reason") for beat in beats), [beat["id"] for beat in beats if not beat.get("reason")])
+    order = [(name_of(beat["clip"]), beat["in"]) for beat in talk]
+    note("the talk stays in the order it was said", order == sorted(order), order)
+
+    # the second take: the lines said again come from the second clip only
+    takes = planner.Picker(project).takes(look)
+    stale = [take for take in takes if name_of(take["clip"]) == "C0001.MP4" and take["in"] >= start - 0.2]
+    fresh = [take for take in takes if name_of(take["clip"]) == "C0002.MP4"]
+    print(json.dumps({"lines kept": [[name_of(take["clip"]), take["in"], take["out"], take["text"][:60]] for take in takes]}), flush=True)
+    note("the second take has lines to use", len(fresh) >= 1, f"{len(fresh)} lines")
+    note("the lines said again are taken from the second take only", not stale, [f"{take['in']}-{take['out']} {take['text'][:50]}" for take in stale])
+    texts = [analyze.normal(" ".join(phrase["text"] for phrase in beat.get("phrases", []))) for beat in talk]
+    echo = [(a[:40], b[:40]) for index, a in enumerate(texts) for b in texts[index + 1:] if len(a) > 8 and SequenceMatcher(None, a, b).ratio() > 0.8]
+    note("no line is said twice in the video", not echo, echo[:2])
+
+    # the finished video: as long as planned to the frame, sound as long as picture, captions on the words
+    fps = project["edl"]["fps"]
+    planned = sum(render.frames(beat, fps) for beat in beats)
+    streams = core.probe(record["path"])["streams"]
+    picture = next(stream for stream in streams if stream["codec_type"] == "video")
+    audio = next((stream for stream in streams if stream["codec_type"] == "audio"), {})
+    counted_frames = int(picture.get("nb_frames") or 0)
+    note("the video has the planned number of frames", counted_frames == planned, f"{counted_frames} in the file, {planned} planned at {fps} fps")
+    sound_length = float(audio.get("duration") or 0)
+    note("sound and picture have the same length", abs(sound_length - planned / fps) <= 0.05, f"sound {sound_length:.3f} s, picture {planned / fps:.3f} s")
+    target = project["edl"]["target"]
+    note("the video is about as long as the template asks", 0.4 * target <= record["seconds"] <= target + 2, f"{record['seconds']} s for a target of {target} s")
+    marks = render.timeline(project["edl"], look)
+    note("captions are made for the talk", len(marks["captions"]) >= len(talk), f"{len(marks['captions'])} caption lines over {len(talk)} talk cuts")
+    clock, sync = 0.0, []
+    for beat in beats:
+        length = render.frames(beat, fps) / fps
+        if beat["type"] == "talk":
+            inside = [caption for caption in marks["captions"] if clock - 0.001 <= caption["at"] < clock + length]
+            for caption in inside[:1] + inside[-1:] if len(inside) > 1 else inside:
+                said = beat["in"] + caption["at"] - clock  # the moment of the clip this caption comes up on
+                found = heard_at(record["path"], caption["at"], by_id[beat["clip"]]["path"], said)
+                sync.append({"cut": beat["id"], "caption": caption["text"][:30], "at": caption["at"], "clip_time": round(said, 3), "off": found and found[0], "alike": found and found[1]})
+        clock += length
+    print(json.dumps({"sync": sync}), flush=True)
+    measured = [row for row in sync if row["off"] is not None]
+    worst = max((abs(row["off"]) for row in measured), default=9.0)
+    note("under each caption the video plays the sound of its own words (measured on the finished video)",
+         len(measured) >= 2 and worst <= 0.08 and min(row["alike"] for row in measured) >= 0.5,
+         f"{len(measured)} captions measured, furthest off {worst} s, least alike {min((row['alike'] for row in measured), default=0)}")
+
+    # one frame from the middle of every cut, side by side, to look at
+    tiles, clock = [], 0.0
+    for beat in beats:
+        length = render.frames(beat, fps) / fps
+        shot_file = out / f"card-{beat['id']}.jpg"
+        still(record["path"], clock + length / 2, shot_file)
+        tile = cv2.imread(str(shot_file))
+        shot_file.unlink(missing_ok=True)
+        if tile is not None:
+            tile = cv2.resize(tile, (round(tile.shape[1] * 320 / tile.shape[0]), 320))
+            cv2.putText(tile, f"{beat['id']} {beat['role']}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4)
+            cv2.putText(tile, f"{beat['id']} {beat['role']}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+            tiles.append(tile)
+        clock += length
+    if tiles:
+        wide = max(tile.shape[1] for tile in tiles)
+        tiles = [cv2.copyMakeBorder(tile, 0, 0, 0, wide - tile.shape[1], cv2.BORDER_CONSTANT) for tile in tiles]
+        per = 8
+        blank = np.zeros_like(tiles[0])
+        rows = [np.concatenate((tiles[index:index + per] + [blank] * per)[:per], axis=1) for index in range(0, len(tiles), per)]
+        cv2.imwrite(str(out / "card-sheet.jpg"), np.concatenate(rows, axis=0))
+    core.write_json(out / "card.json", {
+        "clips": table, "first_take": [0, stop], "second_take": [start, stop], "said_twice": repeated,
+        "beats": [{"id": beat["id"], "role": beat["role"], "type": beat["type"], "clip": name_of(beat["clip"]) if beat["type"] != "card" else "",
+                   "in": beat.get("in"), "out": beat.get("out"), "reason": beat.get("reason", "")} for beat in beats],
+        "lines_kept": [[name_of(take["clip"]), take["in"], take["out"], take["text"]] for take in takes],
+        "frames": [counted_frames, planned], "seconds": record["seconds"], "sync": sync,
+    })
+    shutil.rmtree(work, ignore_errors=True)
+    return finish()
+
+
 def scene_changes(video: str) -> int:
     """ffmpeg's own scene detector, as a second opinion on how many cuts a video has."""
     done = subprocess.run([core.tool("ffmpeg"), "-hide_banner", "-i", video, "-an", "-vf", "select='gt(scene,0.3)',metadata=print:file=-", "-f", "null", "-"],
@@ -517,13 +716,20 @@ def main() -> int:
     six = sub.add_parser("titles")
     six.add_argument("--engines", default="builtin,remotion,hyperframes")
     six.add_argument("--out", default="field-out")
+    eight = sub.add_parser("card")
+    eight.add_argument("source")
+    eight.add_argument("folder")
+    eight.add_argument("--seconds", type=int, default=28)
+    eight.add_argument("--limit", type=int, default=3)
+    eight.add_argument("--whisper", default="base")
+    eight.add_argument("--out", default="field-out")
     seven = sub.add_parser("tail")
     seven.add_argument("source")
     seven.add_argument("--lengths", default="52,54,56,58,59.4,59.6,59.8,60,60.2,60.4,62,64")
     seven.add_argument("--whisper", default="base,small")
     seven.add_argument("--out", default="field-out")
     args = parser.parse_args()
-    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts, "titles": titles, "tail": tail}[args.command](args)
+    return {"footage": footage, "speech": speech, "learn": learn, "drive": drive, "cuts": cuts, "titles": titles, "tail": tail, "card": card}[args.command](args)
 
 
 if __name__ == "__main__":
