@@ -178,6 +178,7 @@ Open items, in the order I would do them:
 4. Someone who has not seen the app installs it from the README alone (the judges' top fix for C5).
 5. Style match judged by eye, and on more than five numbers.
 6. The look and the sound while scrubbing; richer Remotion and HyperFrames title designs.
-7. The cut planner is a set of rules, not a language model. A model-backed planner is a possible later step, not a promise.
+7. Bring over the work that exists only on Juwen's MacBook Pro (a branch made on 8 Dec from the old private history, never pushed): iPhone 15 Pro footage (HDR tone-down, Apple Log, rotation, variable frame rate, place tags stripped), speech recognition without onnxruntime on an Intel Mac with Python 3.14, Mac title fonts. It has to be rebased onto the public main and looked through for private details first; pushing the branch as it is would put the old private history into the public repo. Until then the public download may not install speech recognition on that Mac.
+8. The cut planner is a set of rules, not a language model. A model-backed planner is a possible later step, not a promise.
 
 Things to know: the judges read evidence sheets and screenshots, not the running app. S-Log2 was checked on one a7S II clip, not on an a6400. The careful speech settings work but were not better on the one clear recording tried. The Windows and Mac downloads need Python installed. The Android signing key is kept outside the repo on Juwen's own disk (`E:\Sunting\keys`); losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
