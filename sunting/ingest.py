@@ -1,0 +1,193 @@
+"""Find camera clips, read their metadata (incl. Sony sidecar XML) and make proxies."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from . import core
+
+VIDEO_EXT = {".mp4", ".mov", ".mts", ".m2ts", ".m4v", ".mkv"}
+PROXY_HEIGHT = 540
+
+
+def clip_id(path: Path) -> str:
+    stat = path.stat()
+    return hashlib.sha1(f"{path.name}|{stat.st_size}|{int(stat.st_mtime)}".encode()).hexdigest()[:10]
+
+
+EMBEDDED_WINDOW = 256 * 1024
+
+
+def embedded_xml(path: Path) -> str:
+    """The same XML that Sony writes as a sidecar is also stored inside the MP4, near its end.
+
+    This keeps the camera model and picture profile known when only the MP4 was copied off the card.
+    """
+    size = path.stat().st_size
+    with open(path, "rb") as handle:
+        chunks = []
+        if size > EMBEDDED_WINDOW:
+            handle.seek(size - EMBEDDED_WINDOW)
+            chunks.append(handle.read(EMBEDDED_WINDOW))
+            handle.seek(0)
+        chunks.append(handle.read(EMBEDDED_WINDOW))
+    for chunk in chunks:
+        start = chunk.find(b"<NonRealTimeMeta")
+        end = chunk.find(b"</NonRealTimeMeta>", start)
+        if start >= 0 and end > start:
+            return chunk[start:end + len(b"</NonRealTimeMeta>")].decode("utf-8", "replace")
+    return ""
+
+
+def read_sidecar(path: Path) -> dict:
+    """Sony XAVC S writes C0001M01.XML next to C0001.MP4 with camera model and gamma."""
+    sidecar = path.with_name(path.stem + "M01.XML")
+    try:
+        if sidecar.exists():
+            tree = ET.parse(sidecar)
+        else:
+            text = embedded_xml(path)
+            if not text:
+                return {}
+            tree = ET.ElementTree(ET.fromstring(text))
+    except (ET.ParseError, OSError):
+        return {}
+    found = {}
+    for node in tree.iter():
+        tag = node.tag.rsplit("}", 1)[-1]
+        if tag == "Device":
+            found["camera"] = node.get("modelName", "")
+        elif tag == "CreationDate":
+            found["created"] = node.get("value", "")
+        elif tag == "Item" and node.get("name") == "CaptureGammaEquation":
+            found["gamma"] = node.get("value", "")
+        elif tag == "Item" and node.get("name") == "CaptureColorPrimaries":
+            found["primaries"] = node.get("value", "")
+    return found
+
+
+def transform_for(gamma: str, transfer: str = "") -> str:
+    """Which input transform a clip needs before grading."""
+    text = (gamma or "").lower()
+    if "s-log2" in text or "slog2" in text:
+        return "slog2"
+    if "s-log3" in text or "slog3" in text:
+        return "slog3"
+    if "hlg" in text or transfer == "arib-std-b67":
+        return "hlg"
+    return "rec709"
+
+
+def scan(folder: str | Path) -> list[Path]:
+    folder = Path(folder)
+    if folder.is_file():
+        return [folder] if folder.suffix.lower() in VIDEO_EXT else []
+    if not folder.is_dir():
+        raise FileNotFoundError(f"folder not found: {folder}")
+    return sorted(p for p in folder.rglob("*") if p.suffix.lower() in VIDEO_EXT and p.is_file())
+
+
+def describe(path: Path) -> dict:
+    info = core.media_info(path)
+    if not info["has_video"]:
+        raise ValueError(f"no video stream in {path.name}")
+    side = read_sidecar(path)
+    gamma = side.get("gamma", "")
+    return {
+        "id": clip_id(path),
+        "name": path.name,
+        "path": str(path),
+        "duration": round(info["duration"], 3),
+        "width": info["width"],
+        "height": info["height"],
+        "fps": info["fps"],
+        "vcodec": info["vcodec"],
+        "bitrate": info["bitrate"],
+        "has_audio": info["has_audio"],
+        "created": side.get("created") or info["created"]
+        or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(path.stat().st_mtime)),
+        "camera": side.get("camera", ""),
+        "gamma": gamma,
+        "transform": transform_for(gamma, info.get("transfer", "")),
+    }
+
+
+def make_proxy(clip: dict, folder: Path) -> None:
+    """A small H.264 copy for fast analysis and preview, one thumbnail and a 16 kHz mono WAV."""
+    proxy = folder / "proxies" / f"{clip['id']}.mp4"
+    thumb = folder / "thumbs" / f"{clip['id']}.jpg"
+    wav = folder / "audio" / f"{clip['id']}.wav"
+    for path in (proxy, thumb, wav):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    if not proxy.exists():
+        audio = ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] if clip["has_audio"] else ["-an"]
+        core.ffmpeg(
+            [
+                "-i", clip["path"],
+                "-vf", f"scale=-2:{PROXY_HEIGHT}",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "25", "-pix_fmt", "yuv420p",
+                "-g", "12", *audio, "-movflags", "+faststart", str(proxy),
+            ]
+        )
+    if not thumb.exists():
+        core.ffmpeg(
+            [
+                "-ss", f"{clip['duration'] / 3:.2f}", "-i", str(proxy),
+                "-frames:v", "1", "-vf", "scale=-2:270", "-q:v", "4", str(thumb),
+            ]
+        )
+    if clip["has_audio"] and not wav.exists():
+        core.ffmpeg(["-i", str(proxy), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+    clip["proxy"] = str(proxy)
+    clip["thumb"] = str(thumb)
+    clip["wav"] = str(wav) if clip["has_audio"] else ""
+
+
+def new_project(name: str, footage: str) -> dict:
+    base = core.slugify(name)
+    project_id = base
+    counter = 2
+    while (core.projects_dir() / project_id).exists():
+        project_id = f"{base}-{counter}"
+        counter += 1
+    project = {
+        "id": project_id,
+        "name": name.strip() or project_id,
+        "footage": str(footage),
+        "clips": [],
+        "style": "founder-pov",
+        "template": "day-diary",
+        "params": {},
+        "edl": None,
+        "renders": [],
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    core.save_project(project)
+    return project
+
+
+def ingest(project: dict, job: core.Job) -> dict:
+    """Add every new clip in the footage folder to the project. Existing clips are kept."""
+    folder = core.project_dir(project["id"])
+    paths = scan(project["footage"])
+    if not paths:
+        raise FileNotFoundError(f"no video files in {project['footage']}")
+    known = {clip["id"]: clip for clip in project["clips"]}
+    clips = []
+    for index, path in enumerate(paths):
+        job.update(index / len(paths) * 0.98, f"reading {path.name} ({index + 1}/{len(paths)})")
+        try:
+            clip = known.get(clip_id(path)) or describe(path)
+            make_proxy(clip, folder)
+        except (RuntimeError, ValueError, KeyError) as error:
+            print(f"skipped {path.name}: {error}", flush=True)
+            continue
+        clips.append(clip)
+    if not clips:
+        raise RuntimeError("no clip could be read")
+    project["clips"] = sorted(clips, key=lambda c: (c["created"], c["name"]))
+    core.save_project(project)
+    return {"clips": len(clips), "skipped": len(paths) - len(clips)}

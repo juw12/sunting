@@ -1,0 +1,403 @@
+"""The editor's brain: pick the best moments and lay them out as beats for the Review Board."""
+
+from __future__ import annotations
+
+import subprocess
+from collections import defaultdict
+from difflib import SequenceMatcher
+
+import numpy as np
+
+from . import analyze, core
+
+SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+
+TEMPLATES = [
+    {
+        "id": "day-diary",
+        "name": "Day X diary",
+        "aspect": "9:16",
+        "target": 40,
+        "blurb": "Vertical reel. Three fast shots, the DAY card, you talking over cutaways, one closing shot.",
+        "fields": [
+            {"key": "day", "label": "Day number", "value": "1"},
+            {"key": "title", "label": "Hook line on the first shots", "value": ""},
+            {"key": "outro", "label": "Closing line", "value": ""},
+        ],
+        "sections": [
+            {"kind": "montage", "count": 3, "role": "hook", "title": "{title}"},
+            {"kind": "card", "text": "DAY {day}", "sub": "{date}"},
+            {"kind": "body"},
+            {"kind": "montage", "count": 1, "role": "outro", "length": "broll", "title": "{outro}"},
+        ],
+    },
+    {
+        "id": "week-recap",
+        "name": "Week recap",
+        "aspect": "16:9",
+        "target": 150,
+        "blurb": "Wide video for YouTube. Opens on your strongest line, title card, then the days in order "
+                 "with a card whenever the date changes.",
+        "fields": [{"key": "title", "label": "Title", "value": "A week of building"}],
+        "sections": [
+            {"kind": "cold_open"},
+            {"kind": "card", "text": "{title}", "sub": "{date}"},
+            {"kind": "body", "day_cards": True},
+            {"kind": "montage", "count": 2, "role": "outro", "length": "broll"},
+        ],
+    },
+    {
+        "id": "montage",
+        "name": "Music montage",
+        "aspect": "9:16",
+        "target": 25,
+        "blurb": "No talking. Best shots only, cut to the beat of the music you pick.",
+        "fields": [{"key": "title", "label": "Line on the first shots", "value": ""}],
+        "sections": [
+            {"kind": "montage", "count": 2, "role": "hook", "title": "{title}"},
+            {"kind": "body", "talk": False, "length": "montage"},
+            {"kind": "montage", "count": 1, "role": "outro", "length": "broll"},
+        ],
+    },
+    {
+        "id": "talking-point",
+        "name": "Talking point",
+        "aspect": "9:16",
+        "target": 45,
+        "blurb": "One idea to camera. Pauses and repeated takes removed, captions on, cutaways over the joins.",
+        "fields": [{"key": "title", "label": "Topic line", "value": ""}],
+        "sections": [{"kind": "body", "talk_ratio": 0.9, "title": "{title}"}],
+    },
+]
+
+
+def get_template(template_id: str) -> dict:
+    for template in TEMPLATES:
+        if template["id"] == template_id:
+            return template
+    raise KeyError(f"no template {template_id}")
+
+
+def beat_grid(music: str) -> dict | None:
+    """Tempo and first-beat offset of a music file, from its loudness onsets."""
+    proc = subprocess.run(
+        [core.tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-t", "60", "-i", music,
+         "-ac", "1", "-ar", "11025", "-f", "s16le", "-"],
+        capture_output=True,
+        creationflags=core.NO_WINDOW,
+    )
+    data = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32)
+    hop = 256
+    frames = len(data) // hop
+    if frames < 200:
+        return None
+    energy = np.log1p((data[: frames * hop].reshape(frames, hop) ** 2).mean(axis=1))
+    onset = np.maximum(0, np.diff(energy, prepend=energy[0]))
+    onset -= onset.mean()
+    rate = 11025 / hop
+    lags = np.arange(int(rate * 60 / 180), int(rate * 60 / 70))
+    strength = [float((onset[:-lag] * onset[lag:]).sum()) for lag in lags]
+    lag = int(lags[int(np.argmax(strength))])
+    phase = int(np.argmax([onset[offset::lag].sum() for offset in range(lag)]))
+    return {"beat": round(lag / rate, 4), "offset": round(phase / rate, 3), "bpm": round(60 * rate / lag, 1)}
+
+
+class Picker:
+    """Hands out b-roll windows and talk takes without using the same moment twice."""
+
+    def __init__(self, project: dict):
+        self.project = project
+        self.clips = {clip["id"]: clip for clip in project["clips"]}
+        self.range = project.get("sharp_range", [0.0, 1.0])
+        self.analysis = {clip_id: analyze.load(project, clip_id) for clip_id in self.clips}
+        self.used: dict[str, list[list[float]]] = defaultdict(list)
+        shots = [c.get("score", 60) / 100 for c in self.clips.values() if c.get("kind") != "talk"]
+        self.floor = 0.6 * float(np.median(shots)) if shots else 0.0
+
+    def candidates(self, length: float) -> list[dict]:
+        found = []
+        for clip_id, clip in self.clips.items():
+            data = self.analysis[clip_id]
+            talking = clip.get("kind") == "talk"
+            if talking and sum(e - b for b, e in data.get("speech", [])) > 0.4 * clip["duration"]:
+                continue  # a clip of someone talking to camera is not b-roll
+            spoken = [[s["s"] - 0.2, s["e"] + 0.2] for s in data["segments"]] if talking else []
+            avoid = spoken + self.used[clip_id]
+            windows = analyze.best_windows(data["samples"], length, 3, self.range, avoid)
+            if not windows and not avoid and 0.6 <= clip["duration"] < length + 1.0:
+                whole = analyze.best_windows(data["samples"], min(length, clip["duration"]), 1, self.range)
+                windows = whole
+            for window in windows:
+                penalty = 0.15 * len(self.used[clip_id]) + (0.2 if clip.get("kind") == "talk" else 0.0)
+                found.append(dict(window, clip=clip_id, rank=window["score"] - penalty))
+        found.sort(key=lambda w: w["rank"], reverse=True)
+        strong = [w for w in found if w["score"] >= self.floor]
+        # Soft or dark shots are left out; they are only used when the footage has nothing better at all.
+        return strong or ([] if any(self.used.values()) else found)
+
+    def broll(self, length: float, count: int, lively: bool = False) -> list[dict]:
+        """The `count` best unused windows of this length, plus spare ones as alternatives."""
+        picked = []
+        for _ in range(count):
+            options = self.candidates(length)
+            if lively:
+                options.sort(key=lambda w: w["rank"] + min(w["motion"], 0.05) * 4, reverse=True)
+            if not options:
+                break
+            best = options[0]
+            self.used[best["clip"]].append([best["in"], best["out"]])
+            picked.append(best)
+        spare = [
+            {"clip": w["clip"], "in": w["in"], "out": w["out"], "score": w["score"]}
+            for w in self.candidates(length)[:3]
+        ]
+        for window in picked:
+            window["alts"] = spare
+        return picked
+
+    def visual_score(self, clip_id: str, start: float, end: float) -> float:
+        samples = [s for s in self.analysis[clip_id]["samples"] if start <= s["t"] <= end]
+        scores = analyze.sample_scores(samples, self.range)
+        return float(scores.mean()) if len(scores) else 0.5
+
+    def takes(self, style: dict) -> list[dict]:
+        """Spoken lines, cut at pauses and sentence ends, never longer than the style allows."""
+        longest = style["pace"]["talk_max"]
+        per = max(1, int(style["text"]["caption_words"]))
+        takes = []
+        for clip_id, clip in self.clips.items():
+            if clip.get("kind") != "talk":
+                continue
+            groups: list[list[dict]] = []
+            for segment in self.analysis[clip_id]["segments"]:
+                if segment.get("retake"):
+                    continue
+                words = segment["words"] or [{"s": segment["s"], "e": segment["e"], "w": "", "p": 0.6}]
+                for word in words:
+                    current = groups[-1] if groups else None
+                    if current:
+                        gap = word["s"] - current[-1]["e"]
+                        length = current[-1]["e"] - current[0]["s"]
+                        ended = current[-1]["w"][-1:] in ".?!" and length >= 2.0
+                        if gap > 0.7 or ended or word["e"] - current[0]["s"] > longest:
+                            current = None
+                    if current is None:
+                        groups.append([word])
+                    else:
+                        current.append(word)
+            for group in groups:
+                start = max(0.0, group[0]["s"] - 0.12)
+                end = min(clip["duration"], group[-1]["e"] + 0.18)
+                if end - start < 0.8:
+                    continue
+                phrases, chunk = [], []
+                for i, word in enumerate(group):
+                    if not word["w"]:
+                        continue
+                    chunk.append(word)
+                    pause = i + 1 < len(group) and group[i + 1]["s"] - word["e"] > 0.35
+                    if len(chunk) >= per or word["w"][-1:] in ",.?!" or pause or i + 1 == len(group):
+                        text = " ".join(w["w"] for w in chunk).strip(" ,.")
+                        phrases.append({"s": chunk[0]["s"], "e": chunk[-1]["e"], "text": text})
+                        chunk = []
+                sure = float(np.mean([w["p"] for w in group]))
+                score = 0.4 * sure + 0.4 * self.visual_score(clip_id, start, end) + 0.2 * min((end - start) / 4, 1)
+                takes.append(
+                    {
+                        "clip": clip_id,
+                        "in": round(start, 2),
+                        "out": round(end, 2),
+                        "phrases": phrases,
+                        "score": round(score, 3),
+                        "text": " ".join(w["w"] for w in group).strip(),
+                    }
+                )
+        # The same line said again in a later clip is a retake too: keep the last one.
+        takes.sort(key=lambda t: (self.clips[t["clip"]]["created"], self.clips[t["clip"]]["name"], t["in"]))
+        kept = []
+        for index, take in enumerate(takes):
+            text = analyze.normal(take["text"])
+            again = any(
+                len(text) > 8 and SequenceMatcher(None, text, analyze.normal(later["text"])).ratio() > 0.8
+                for later in takes[index + 1 : index + 4]
+            )
+            if not again:
+                kept.append(take)
+        return kept
+
+
+def timeline_fps(clips) -> int:
+    """The shoot's most common frame rate; 50p and 60p footage lands on a 25 or 30 timeline."""
+    rates = [round(clip["fps"]) for clip in clips]
+    common = max(set(rates), key=rates.count)
+    return {24: 24, 25: 25, 30: 30, 50: 25, 60: 30}.get(common, 25)
+
+
+def describe(window: dict) -> str:
+    feel = "moving shot" if window.get("motion", 0) > 0.03 else "steady shot"
+    return f"{feel}, picture score {window['score'] * 100:.0f}"
+
+
+def plan(project: dict, style: dict, template: dict, params: dict | None = None) -> dict:
+    """Build the edit: a list of beats (shots, talking takes, cards) that fits the template's length."""
+    params = dict(params or {})
+    if not project.get("clips"):
+        raise ValueError("no footage yet")
+    aspect = params.get("aspect") or template["aspect"]
+    width, height = SIZES[aspect]
+    target = float(params.get("target") or template["target"])
+    picker = Picker(project)
+    clips = picker.clips
+    order = lambda item: (clips[item["clip"]]["created"], clips[item["clip"]]["name"], item["in"])
+    fields = {f["key"]: f["value"] for f in template["fields"]}
+    fields.update({k: str(v) for k, v in params.items() if v not in (None, "")})
+    first_day = min(c["created"] for c in clips.values())[:10]
+    fields.setdefault("date", first_day)
+    fill = lambda text: (text or "").format_map(defaultdict(str, fields)).strip()
+
+    pace = dict(style["pace"])
+    music = params.get("music") or ""
+    grid = beat_grid(music) if music else None
+    if grid and template["id"] == "montage":
+        for key in ("montage", "broll"):
+            pace[key] = max(1, round(pace[key] / grid["beat"])) * grid["beat"]
+    lengths = {"montage": pace["montage"], "broll": pace["broll"]}
+
+    takes = picker.takes(style)
+    beats: list[dict] = []
+
+    def shot(window: dict, role: str) -> dict:
+        return {
+            "type": "broll", "clip": window["clip"], "in": window["in"], "out": window["out"], "role": role,
+            "score": window["score"], "reason": describe(window), "alts": window.get("alts", []),
+        }
+
+    def talk(take: dict, role: str = "talk") -> dict:
+        said = take["text"][:70]
+        return {
+            "type": "talk", "clip": take["clip"], "in": take["in"], "out": take["out"], "role": role,
+            "score": take["score"], "phrases": take["phrases"], "cutaways": [],
+            "reason": f'says: "{said}"' if said else "speech (no transcript)",
+        }
+
+    fixed = 0.0
+    for section in template["sections"]:
+        if section["kind"] == "montage":
+            fixed += section["count"] * lengths[section.get("length", "montage")]
+        elif section["kind"] == "card":
+            fixed += 1.5
+    budget = max(4.0, target - fixed)
+
+    parts: dict[int, list[dict]] = {}
+    first_pick = sorted(range(len(template["sections"])), key=lambda i: template["sections"][i]["kind"] != "montage")
+    for index in first_pick:  # hook and outro choose their shots before the body uses up the best ones
+        section = template["sections"][index]
+        beats = parts.setdefault(index, [])
+        kind = section["kind"]
+        if kind == "montage":
+            length = lengths[section.get("length", "montage")]
+            role = section.get("role", "broll")
+            windows = picker.broll(length, section["count"], lively=role == "hook")
+            if role != "hook":
+                windows.sort(key=order)
+            made = [shot(w, role) for w in windows]
+            text = fill(section.get("title"))
+            if made and text:
+                made[0]["title"] = {"text": text, "sub": "", "dur": round(min(3.0, sum(b["out"] - b["in"] for b in made)), 2)}
+            beats += made
+        elif kind == "card":
+            beats.append({"type": "card", "dur": 1.5, "text": fill(section["text"]), "sub": fill(section.get("sub")), "role": "card", "reason": "title card"})
+        elif kind == "cold_open":
+            short = [t for t in takes if t["out"] - t["in"] <= 6.0] or takes
+            if short:
+                best = max(short, key=lambda t: t["score"])
+                takes.remove(best)
+                budget -= best["out"] - best["in"]
+                beats.append(talk(best, "hook"))
+        elif kind == "body":
+            use_talk = section.get("talk", True) and bool(takes)
+            ratio = section.get("talk_ratio", pace["talk_ratio"])
+            talk_budget = budget * ratio if use_talk else 0.0
+            chosen, spent = [], 0.0
+            for take in sorted(takes, key=lambda t: t["score"], reverse=True):
+                length = take["out"] - take["in"]
+                if spent + length <= talk_budget or (not chosen and length <= budget):
+                    chosen.append(take)
+                    spent += length
+            chosen.sort(key=order)
+            length = lengths[section.get("length", "broll")]
+            room = max(0.0, budget - spent)
+            sources = sum(1 for c in clips.values() if c.get("kind") != "talk") or len(clips)
+            if room / length > 3 * sources:
+                # Thin footage: fewer, longer shots instead of slicing one clip into back-to-back pieces.
+                longer = min(room / (3 * sources), 3.0)
+                if grid:
+                    longer = max(1, round(longer / grid["beat"])) * grid["beat"]
+                length = max(length, round(longer, 2))
+            wanted = int(room / length)
+            cut_count = sum(1 for t in chosen if t["out"] - t["in"] > pace["cutaway_every"] + 1.5)
+            windows = sorted(picker.broll(length, wanted + cut_count), key=order)
+            cut_windows = windows[:cut_count] if len(windows) > wanted else []
+            fill_windows = [w for w in windows if w not in cut_windows]
+            made = []
+            if chosen:
+                slots = len(chosen)
+                share = [len(fill_windows) // slots + (1 if i < len(fill_windows) % slots else 0) for i in range(slots)]
+                queue = list(fill_windows)
+                for take, extra in zip(chosen, share):
+                    beat = talk(take)
+                    length_take = take["out"] - take["in"]
+                    if cut_windows and length_take > pace["cutaway_every"] + 1.5:
+                        window = cut_windows.pop(0)
+                        span = round(min(window["out"] - window["in"], length_take - 3.0), 2)
+                        beat["cutaways"].append({"clip": window["clip"], "in": window["in"], "out": round(window["in"] + span, 2), "at": 2.0})
+                    made.append(beat)
+                    for _ in range(extra):
+                        made.append(shot(queue.pop(0), "broll"))
+            else:
+                made = [shot(w, "broll") for w in fill_windows]
+            text = fill(section.get("title"))
+            if made and text:
+                made[0]["title"] = {"text": text, "sub": "", "dur": 2.5}
+            if section.get("day_cards"):
+                dated, day, number = [], "", 0
+                for beat in made:
+                    this_day = clips[beat["clip"]]["created"][:10]
+                    if this_day != day:
+                        day, number = this_day, number + 1
+                        dated.append({"type": "card", "dur": 1.5, "text": f"DAY {number}", "sub": this_day, "role": "card", "reason": "date changed"})
+                    dated.append(beat)
+                made = dated
+            beats += made
+
+    beats = [beat for index in sorted(parts) for beat in parts[index]]
+    if not any(b["type"] != "card" for b in beats):
+        raise ValueError("nothing usable found in the footage")
+    for number, beat in enumerate(beats, 1):
+        beat["id"] = f"b{number}"
+        beat.setdefault("enabled", True)
+        beat.setdefault("crop", 0.5)
+        beat.setdefault("status", "")
+        beat.setdefault("note", "")
+    edl = {
+        "aspect": aspect, "width": width, "height": height, "fps": timeline_fps(clips.values()),
+        "style": style["id"], "template": template["id"], "target": target, "beats": beats,
+        "music": {"path": music, "offset": grid["offset"] if grid else 0.0, "bpm": grid["bpm"] if grid else 0},
+    }
+    return edl
+
+
+def beat_length(beat: dict) -> float:
+    return float(beat["dur"]) if beat["type"] == "card" else round(beat["out"] - beat["in"], 3)
+
+
+def summary(edl: dict) -> dict:
+    live = [b for b in edl["beats"] if b.get("enabled", True)]
+    total = sum(beat_length(b) for b in live)
+    cuts = max(0, len(live) - 1) + sum(2 * len(b.get("cutaways", [])) for b in live)
+    return {
+        "seconds": round(total, 1),
+        "beats": len(live),
+        "cuts_per_min": round(cuts / total * 60, 1) if total else 0,
+        "talk_seconds": round(sum(beat_length(b) for b in live if b["type"] == "talk"), 1),
+    }

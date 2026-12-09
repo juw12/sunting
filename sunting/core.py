@@ -1,0 +1,275 @@
+"""Paths, ffmpeg helpers, JSON storage and background jobs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+import traceback
+import uuid
+from pathlib import Path
+
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+
+class ToolMissing(RuntimeError):
+    pass
+
+
+def data_root() -> Path:
+    """Where projects, proxies and renders live. Big files stay off C: when E: or D: exists."""
+    env = os.environ.get("SUNTING_HOME")
+    if env:
+        root = Path(env)
+    else:
+        root = Path.home() / "Sunting"
+        if os.name == "nt":
+            for drive in ("E:/", "D:/"):
+                if Path(drive).exists():
+                    root = Path(drive) / "Sunting"
+                    break
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def tool(name: str) -> str:
+    """Full path of ffmpeg / ffprobe: the app's own bin folder first, then PATH."""
+    exe = name + (".exe" if os.name == "nt" else "")
+    bin_dir = data_root() / "bin"
+    if bin_dir.exists():
+        for hit in bin_dir.rglob(exe):
+            return str(hit)
+    found = shutil.which(name)
+    if found:
+        return found
+    raise ToolMissing(f"{name} not found. Run: python -m sunting doctor --fix")
+
+
+def run(args: list[str], cwd: str | Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
+    proc = subprocess.run(
+        args,
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=NO_WINDOW,
+    )
+    if check and proc.returncode != 0:
+        tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
+        raise RuntimeError(f"{Path(args[0]).stem} failed ({proc.returncode}):\n{tail}")
+    return proc
+
+
+def ffmpeg(args: list[str], cwd: str | Path | None = None) -> subprocess.CompletedProcess:
+    return run([tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", *args], cwd=cwd)
+
+
+def probe(path: str | Path) -> dict:
+    out = run(
+        [tool("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)]
+    )
+    return json.loads(out.stdout)
+
+
+def media_info(path: str | Path) -> dict:
+    """Duration, size, frame rate and audio presence of a file, with rotation applied."""
+    data = probe(path)
+    video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
+    audio = next((s for s in data["streams"] if s["codec_type"] == "audio"), None)
+    info = {
+        "duration": float(data["format"].get("duration", 0) or 0),
+        "bitrate": int(data["format"].get("bit_rate", 0) or 0),
+        "has_audio": audio is not None,
+        "has_video": video is not None,
+        "created": data["format"].get("tags", {}).get("creation_time", ""),
+    }
+    if video:
+        num, _, den = video.get("avg_frame_rate", "25/1").partition("/")
+        fps = float(num) / float(den or 1) if float(den or 1) else 25.0
+        width, height = int(video["width"]), int(video["height"])
+        rotation = 0
+        for side in video.get("side_data_list", []):
+            rotation = int(side.get("rotation", rotation) or 0)
+        rotation = int(video.get("tags", {}).get("rotate", rotation) or 0)
+        if abs(rotation) in (90, 270):
+            width, height = height, width
+        info.update(
+            width=width,
+            height=height,
+            fps=round(fps or 25.0, 3),
+            vcodec=video.get("codec_name", ""),
+            pix_fmt=video.get("pix_fmt", ""),
+            transfer=video.get("color_transfer", ""),
+        )
+    return info
+
+
+def read_json(path: str | Path, default=None):
+    path = Path(path)
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: str | Path, data) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
+    os.replace(temp, path)
+
+
+def short_hash(*parts) -> str:
+    text = json.dumps(parts, sort_keys=True, default=str)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def slugify(name: str) -> str:
+    keep = "".join(c.lower() if c.isalnum() else "-" for c in name.strip())
+    slug = "-".join(part for part in keep.split("-") if part)
+    return slug[:40] or "project"
+
+
+# ---------------------------------------------------------------- projects
+
+def projects_dir() -> Path:
+    path = data_root() / "projects"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def project_dir(project_id: str) -> Path:
+    if slugify(project_id) != project_id:
+        raise ValueError("bad project id")
+    return projects_dir() / project_id
+
+
+def load_project(project_id: str) -> dict:
+    project = read_json(project_dir(project_id) / "project.json")
+    if project is None:
+        raise FileNotFoundError(f"no project {project_id}")
+    return project
+
+
+_save_lock = threading.Lock()
+
+
+def save_project(project: dict) -> None:
+    with _save_lock:
+        project["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        write_json(project_dir(project["id"]) / "project.json", project)
+
+
+def list_projects() -> list[dict]:
+    found = []
+    for folder in sorted(projects_dir().iterdir()):
+        project = read_json(folder / "project.json")
+        if project:
+            found.append(
+                {
+                    "id": project["id"],
+                    "name": project["name"],
+                    "clips": len(project.get("clips", [])),
+                    "updated": project.get("updated", ""),
+                }
+            )
+    return sorted(found, key=lambda p: p["updated"], reverse=True)
+
+
+# -------------------------------------------------------------------- jobs
+
+class Job:
+    def __init__(self, kind: str, project: str = ""):
+        self.id = uuid.uuid4().hex[:10]
+        self.kind = kind
+        self.project = project
+        self.status = "running"
+        self.progress = 0.0
+        self.message = "starting"
+        self.result = None
+        self.error = ""
+
+    def update(self, progress: float, message: str) -> None:
+        self.progress = round(max(0.0, min(1.0, progress)), 3)
+        self.message = message
+
+    def public(self) -> dict:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "project": self.project,
+            "status": self.status,
+            "progress": self.progress,
+            "message": self.message,
+            "result": self.result,
+            "error": self.error,
+        }
+
+
+JOBS: dict[str, Job] = {}
+
+
+def start_job(kind: str, work, project: str = "") -> Job:
+    job = Job(kind, project)
+    JOBS[job.id] = job
+
+    def runner():
+        try:
+            job.result = work(job)
+            job.status = "done"
+            job.progress = 1.0
+        except Exception as error:  # the UI shows the message; the trace goes to the console
+            traceback.print_exc()
+            job.status = "failed"
+            job.error = str(error)
+
+    threading.Thread(target=runner, daemon=True).start()
+    return job
+
+
+class QuietJob(Job):
+    """Stand-in job for CLI and tests: prints progress lines."""
+
+    def __init__(self, echo: bool = False):
+        super().__init__("cli")
+        self.echo = echo
+
+    def update(self, progress: float, message: str) -> None:
+        super().update(progress, message)
+        if self.echo:
+            print(f"[{self.progress * 100:5.1f}%] {message}", flush=True)
+
+
+def download(url: str, target: Path, expect: int = 0, tries: int = 5) -> Path:
+    """Fetch a file through the system proxy, resuming a partial download. `expect` is the size in bytes."""
+    import urllib.request
+
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    problem = None
+    for _ in range(tries):
+        start = part.stat().st_size if part.exists() else 0
+        if expect and start == expect:
+            break
+        request = urllib.request.Request(url, headers={"Range": f"bytes={start}-", "User-Agent": "sunting"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                with open(part, "ab" if response.status == 206 else "wb") as handle:
+                    shutil.copyfileobj(response, handle, 1 << 20)
+            if not expect or part.stat().st_size == expect:
+                break
+        except OSError as error:
+            problem = error
+            if getattr(error, "code", 0) == 416:
+                part.unlink(missing_ok=True)
+    size = part.stat().st_size if part.exists() else 0
+    if not size or (expect and size != expect):
+        raise OSError(f"download failed: {url} ({problem or 'incomplete file'})")
+    part.replace(target)
+    return target

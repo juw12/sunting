@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.juw12.sunting",
+  "appName": "Sunting",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0f0e0d",
+    "allowMixedContent": false
+  }
+}

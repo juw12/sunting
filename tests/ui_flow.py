@@ -1,0 +1,238 @@
+"""Walk the whole app in a real browser: sample project -> style -> template -> board edits -> render -> export."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+address = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8791/"
+out = Path(__file__).parent / "ui"
+out.mkdir(exist_ok=True)
+problems, notes = [], []
+
+
+def note(name, ok, detail=""):
+    notes.append((name, bool(ok), str(detail)[:160]))
+    print(("PASS " if ok else "FAIL ") + name + (" - " + str(detail)[:160] if detail else ""), flush=True)
+
+
+with sync_playwright() as play:
+    browser = play.chromium.launch(channel="msedge")
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.on("console", lambda m: problems.append(f"console {m.type}: {m.text[:300]}") if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(f"pageerror: {str(e)[:400]}"))
+    page.on("response", lambda r: problems.append(f"http {r.status}: {r.url[:140]}") if r.status >= 400 else None)
+    page.on("dialog", lambda d: d.accept())
+    for attempt in range(30):  # the server may still be starting
+        try:
+            page.goto(address, timeout=15000)
+            break
+        except Exception:
+            if attempt == 29:
+                raise
+            time.sleep(2)
+    page.wait_for_selector("text=New project")
+    token = page.locator('meta[name="sunting-token"]').get_attribute("content")
+
+    def until(expression, timeout=60, arg=None):
+        """Poll a page expression. Playwright's own waiter needs eval, which the app's CSP refuses."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if page.evaluate(expression, arg):
+                return True
+            page.wait_for_timeout(400)
+        raise TimeoutError(expression[:80])
+
+    def api(path):
+        request = urllib.request.Request(address + "api/" + path, headers={"X-Sunting-Token": token})
+        return json.loads(urllib.request.urlopen(request, timeout=20).read())
+
+    # 1. what's new
+    page.get_by_text("What's new").click()
+    page.wait_for_selector("[role=dialog]")
+    note("version history opens inside the app", "0.2.0" in page.locator("[role=dialog]").inner_text())
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    if page.locator("[role=dialog]").count():
+        page.locator("[role=dialog] button").first.click()
+    note("version history closes", page.locator("[role=dialog]").count() == 0)
+
+    # 2. sample project
+    began = time.time()
+    page.get_by_text("Try with sample clips").click()
+    page.wait_for_selector("text=Next: Style Lab", timeout=420000)
+    note("sample footage is read", True, f"{time.time() - began:.0f} s")
+    heading = page.locator("main h2").first.inner_text()
+    note("footage page counts clips", "8 clips" in heading, heading)
+    project_id = page.evaluate("location.hash.slice(1)")
+    page.screenshot(path=str(out / "flow-1-footage.png"))
+
+    # 3. style lab: pick a look, move a slider, save as mine
+    page.get_by_text("Next: Style Lab").click()
+    until("() => Boolean(document.getElementById('still-after')) && document.getElementById('still-after').src.startsWith('blob:')")
+    first = page.evaluate("document.getElementById('still-after').src")
+    slider = page.locator('input[type=range][data-key="grade.warmth"]')
+    slider.evaluate("(el) => { el.value = -0.6; el.dispatchEvent(new Event('input', {bubbles: true})); }")
+    until("(old) => document.getElementById('still-after').src !== old", arg=first)
+    note("moving a slider redraws the graded frame", True)
+    page.locator('input[data-key="look.name"]').fill("Juwen cool")
+    page.locator("#save-look").click()
+    page.wait_for_timeout(1200)
+    styles = [s["name"] for s in api("state")["styles"]]
+    note("the tuned look is saved as a style of my own", "Juwen cool" in styles, styles)
+
+    # 3b. learn a style from a reference file, then see how close it is on my own footage
+    clips_folder = Path(api("project/" + project_id)["footage"])
+    reference = Path(tempfile.mkdtemp(prefix="sunting-flow-")) / "reference.mp4"
+    shutil.copyfile(sorted(clips_folder.glob("*.MP4"))[0], reference)
+    page.locator('input[data-key="learn.source"]').fill(str(reference))
+    page.locator('input[data-key="learn.name"]').fill("Flow reference")
+    page.get_by_text("Measure and save").click()
+    until("() => Boolean(document.getElementById('match-saved'))", timeout=240)
+    saved = page.locator("#match-saved").inner_text()
+    note("a learned style is matched on my footage straight away", "/100" in saved, saved)
+    until("() => [...document.querySelectorAll('#match .refs img')].length === 3 && [...document.querySelectorAll('#match .refs img')].every((i) => i.naturalWidth > 0)", timeout=20)
+    note("three reference frames are shown next to my own", True)
+    page.locator("#match-measure").click()
+    until("() => Boolean(document.getElementById('match-numbers'))", timeout=60)
+    numbers = page.locator("#match-numbers").inner_text()
+    note("reference and own numbers are listed with a score", "Contrast" in numbers and "/100" in numbers, numbers.replace("\n", " ")[:120])
+    page.locator("#match").scroll_into_view_if_needed()
+    page.screenshot(path=str(out / "flow-2b-match.png"))
+    shutil.rmtree(reference.parent, ignore_errors=True)
+    page.locator(".styles button").filter(has_text="Juwen cool").click()
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(out / "flow-2-style.png"))
+
+    # 4. template
+    page.get_by_text("Next: Template").click()
+    page.wait_for_selector("text=Build the edit")
+    length = page.locator('input[data-key="param.target"]').input_value()
+    note("template shows its own length, not 0", length not in ("", "0"), length)
+    page.locator('input[data-key="param.hook"]').fill("flow test hook") if page.locator('input[data-key="param.hook"]').count() else None
+    page.get_by_text("Build the edit").click()
+    page.wait_for_selector("article.beat", timeout=60000)
+    beats = page.locator("article.beat").count()
+    note("building the edit opens the board with cuts", beats >= 5, f"{beats} cuts")
+
+    # 5. board edits, saved automatically
+    before = api("project/" + project_id)["edl"]["beats"]
+    card = page.locator("article.beat").nth(1)
+    card.get_by_text("Good").click()
+    page.locator("article.beat").nth(2).get_by_text("Drop").click()
+    page.locator("article.beat").nth(0).locator('button[title^="End 0.2 s later"]').click()
+    title = page.locator("article.beat").nth(0).locator("input[type=text]").first
+    title.fill("typed in the board")
+    title.press("Tab")
+    page.wait_for_timeout(1500)
+    after = api("project/" + project_id)["edl"]["beats"]
+    note("Good mark is saved", after[1].get("status") == "ok", after[1].get("status"))
+    note("Drop is saved", after[2].get("enabled") is False)
+    note("trim is saved", abs(after[0]["out"] - before[0]["out"] - 0.2) < 0.011, f'{before[0]["out"]} -> {after[0]["out"]}')
+    note("title text is saved", (after[0].get("title") or {}).get("text") == "typed in the board", (after[0].get("title") or {}).get("text"))
+    page.locator("article.beat").nth(0).locator('button[title^="End 0.2 s earlier"]').click(modifiers=["Shift"])
+    page.wait_for_timeout(1300)
+    framed = api("project/" + project_id)["edl"]
+    step = after[0]["out"] - framed["beats"][0]["out"]
+    note("Shift+click trims exactly one frame", abs(step - 1 / framed["fps"]) < 0.0011, f"{step:.3f} s at {framed['fps']} fps")
+    page.locator("article.beat").nth(0).locator('button[title^="End 0.2 s later"]').click(modifiers=["Shift"])
+    page.wait_for_timeout(1300)
+    page.locator("article.beat").nth(1).locator('button[title="Move later"]').click()
+    page.wait_for_timeout(1300)
+    moved = api("project/" + project_id)["edl"]["beats"]
+    note("reorder is saved", moved[2]["id"] == after[1]["id"])
+
+    # 5b. undo takes the last change back, and a cut plays in place
+    page.locator("#undo").click()
+    page.wait_for_timeout(1300)
+    undone = api("project/" + project_id)["edl"]["beats"]
+    note("undo puts the cut back where it was", [b["id"] for b in undone] == [b["id"] for b in after])
+    page.keyboard.press("Control+z")
+    page.wait_for_timeout(1300)
+    again = api("project/" + project_id)["edl"]["beats"]
+    note("Ctrl+Z takes back the step before", abs(after[0]["out"] - again[0]["out"] - 1 / framed["fps"]) < 0.0011, f'{after[0]["out"]} -> {again[0]["out"]}')
+    page.locator("#redo").click()
+    page.wait_for_timeout(1300)
+    redone = api("project/" + project_id)["edl"]["beats"]
+    note("Redo brings the step back", abs(redone[0]["out"] - after[0]["out"]) < 0.0011, f'{again[0]["out"]} -> {redone[0]["out"]}')
+    page.keyboard.press("Control+y")
+    page.wait_for_timeout(1300)
+    redone = api("project/" + project_id)["edl"]["beats"]
+    note("Ctrl+Y redoes the next one", [b["id"] for b in redone] == [b["id"] for b in moved], [b["id"] for b in redone][:4])
+    page.locator("#undo").click()
+    page.wait_for_timeout(1300)
+    page.locator("article.beat").nth(0).locator("button[title='Play this cut']").click(force=True)
+    spot = [0, 0]
+    for _ in range(20):  # same check as before; a busy machine gets up to 10 s to load the clip
+        page.wait_for_timeout(500)
+        spot = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentTime, v.readyState]; }")
+        if spot[1] >= 2:
+            break
+    start = api("project/" + project_id)["edl"]["beats"][0]["in"]
+    note("a cut plays in place from its own start", spot[1] >= 2 and spot[0] >= start - 0.05, f"at {spot[0]:.2f} s, cut starts {start} s")
+    page.screenshot(path=str(out / "flow-3-board.png"))
+
+    # 6. render a preview from the board
+    began = time.time()
+    page.locator("aside.side button.primary").first.click()
+    until("() => [...document.querySelectorAll('video')].some((v) => v.src.includes('/renders/'))", timeout=300)
+    renders = api("project/" + project_id)["renders"]
+    note("preview renders from the board", len(renders) == 1, f"{renders[-1]['seconds']} s video in {time.time() - began:.0f} s")
+    page.wait_for_timeout(1500)
+    ready = page.evaluate("() => [...document.querySelectorAll('video')].find((v) => v.src.includes('/renders/')).readyState")
+    note("the browser can play the render", ready >= 1, f"readyState {ready}")
+    page.screenshot(path=str(out / "flow-4-rendered.png"))
+
+    # 6b. review on the phone: make the file, bring notes back, undo them
+    page.locator("#phone-make").click()
+    until("() => Boolean(document.getElementById('phone-link'))", timeout=120)
+    link = page.evaluate("document.getElementById('phone-link').href")
+    review = json.loads(urllib.request.urlopen(link, timeout=20).read())
+    note("the phone review file has a picture for every shot", review["kind"] == "review" and all(b["thumb"] for b in review["beats"] if b["type"] != "card"), f"{len(review['beats'])} cuts")
+    if os.environ.get("SUNTING_SAMPLE_OUT"):
+        # the sample on the phone page starts with no marks on it
+        clean = json.loads(json.dumps(review))
+        for row in clean["beats"]:
+            row.update(enabled=True, status="", note="")
+            if row.get("has_title"):
+                row["title"] = "One day, start to finish"
+        Path(os.environ["SUNTING_SAMPLE_OUT"]).write_text(json.dumps(clean, ensure_ascii=False), encoding="utf-8", newline="\n")
+    rows = [{"id": b["id"], "enabled": b["enabled"], "status": b["status"], "note": b["note"]} for b in review["beats"]]
+    rows[-1].update(status="flag", note="from the phone")
+    notes_file = Path(tempfile.mkdtemp(prefix="sunting-flow-")) / "notes.json"
+    notes_file.write_text(json.dumps({"sunting": 1, "kind": "notes", "project": project_id, "beats": rows, "order": [b["id"] for b in review["beats"]]}), encoding="utf-8")
+    page.set_input_files("#phone-notes", str(notes_file))
+    until("() => (document.querySelector('.toast') || {textContent: ''}).textContent.includes('Phone notes applied')", timeout=30)
+    noted = api("project/" + project_id)["edl"]["beats"][-1]
+    note("notes from the phone land on the board", noted["status"] == "flag" and noted["note"] == "from the phone", page.locator(".toast").inner_text())
+    page.locator("#undo").click()
+    page.wait_for_timeout(1300)
+    note("one Undo takes the phone notes off again", api("project/" + project_id)["edl"]["beats"][-1]["status"] != "flag")
+    shutil.rmtree(notes_file.parent, ignore_errors=True)
+
+    # 7. export page
+    page.get_by_text("Next: Export").click()
+    page.wait_for_selector("text=Title engine")
+    engines = page.locator("main").inner_text()
+    note("export lists the three title engines", all(name in engines for name in ("Built-in", "Remotion", "HyperFrames")))
+    page.screenshot(path=str(out / "flow-5-export.png"))
+
+    # 8. phone width
+    page.set_viewport_size({"width": 390, "height": 844})
+    for step in ("Review Board", "Style Lab", "Export"):
+        page.locator("header button, nav button").filter(has_text=step).first.click()
+        page.wait_for_timeout(700)
+        overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        note(f"no sideways scroll at 390 px on {step}", overflow <= 0, f"{overflow} px")
+        page.screenshot(path=str(out / f"flow-phone-{step.split()[0].lower()}.png"))
+    browser.close()
+
+real = [p for p in problems if "/media/" not in p]
+note("no console errors or failed requests", not real, "; ".join(real[:4]))
+failed = [name for name, ok, _ in notes if not ok]
+print(f"RESULT {len(notes) - len(failed)}/{len(notes)} passed; project {project_id}")
