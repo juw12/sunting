@@ -211,6 +211,19 @@ Asked (Juwen, 2026-12-09, on the Mac): "make it an app, not local file, hone for
 - Not done: the app is not built in CI and not on a release (the Mac's push account cannot change workflow files or push here); not built or opened on Windows or on an Apple-silicon Mac; not signed with a developer certificate or notarised; the walk-through (`tests/ui_flow.py`) was not run on this branch; nobody clicked through the window by hand; no council score (self-judged: no criterion of the frozen rubric moves, the score stays where round 7 left it).
 - Next: `release.yml` builds `Sunting-macOS.dmg` (macos-latest and an Intel runner) and `Sunting-Windows-Setup.exe` (windows-latest) with `scripts/build_app.py`, starts each with `SUNTING_WINDOW_TEST`, and the README's Four versions table points at them instead of the zips.
 
+### Round 9 - iPhone 15 Pro footage, on the public code (0.7.0, MacBook Pro)
+
+Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro". First built on 8 Dec on the old private history (branch mac-first-run, never pushed, and not pushable after the history was squashed). Done again here on top of public main.
+
+- Assumed: "receive iPhone 15 Pro" means the editor reads video files recorded by an iPhone 15 Pro next to camera clips, not a phone app and not a wireless transfer.
+- Assumed: Apple Log is inferred (Apple + ProRes + BT.2020 + no HDR tag), because no tag for it could be confirmed; the Footage page has a per-clip 'shot in' picker to correct it.
+- Assumed: the source's tags (place, phone name) are private and never copied to proxies or renders.
+- Assumed: a proxy is conformed to the nearest standard frame rate only when the clip's rate is variable; camera clips are untouched. A phone's colour space is read from the stream; a Sony clip keeps the sidecar's.
+- HDR needed no new transform: an iPhone's HDR video is HLG in BT.2020, which `sunting/color.py` already converts exactly. Apple Log is one more decode function there (Apple's published curve) with the BT.2020 matrix.
+- Checked on the Intel MacBook Pro (macOS 15.8.3, Python 3.14, ffmpeg 9.1): 79 unit tests (65 + 14 in `tests/test_iphone.py`); walk-through 42 of 42 and the phone Footage page 8 of 8 (`tests/ui_phone.py`), both in Chrome.
+- Not shown: no clip from a real iPhone 15 Pro has gone through the editor. The test clips are test patterns carrying the phone's file properties; how real HDR and Apple Log footage looks is unchecked, and so is whether real Apple Log files are tagged the way the inference expects.
+- No council score; self-judged, no criterion of the frozen rubric moves (it has none for which cameras are read).
+
 ## Security
 
 `secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree and on the 0.5.1 tree. `secure.py settings`: ok.

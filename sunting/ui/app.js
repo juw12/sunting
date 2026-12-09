@@ -204,7 +204,7 @@ function viewStart() {
       h("div", {},
         h("h1", {}, "Hand over the day's clips. Get a cut back."),
         h("p", { class: "lead" }, "Sunting watches every clip, keeps the sharp shots and the last take of each line, and builds the edit in your style. You approve it cut by cut before anything is rendered."),
-        h("ol", {}, [["Footage", "the folder from your camera card"], ["Style Lab", "pick a look or tune your own"], ["Template", "the shape of the video"],
+        h("ol", {}, [["Footage", "the folder from your camera card or your iPhone"], ["Style Lab", "pick a look or tune your own"], ["Template", "the shape of the video"],
           ["Review Board", "every cut, with the reason"], ["Export", "preview, then full quality"]].map(([name, text], index) =>
           h("li", {}, h("span", { class: "n" }, "0" + (index + 1)), h("b", {}, name), " — " + text)))),
       h("div", { class: "panel stack" },
@@ -250,7 +250,13 @@ function viewFootage() {
   const talk = project.clips.filter((clip) => clip.kind === "talk").length;
   const weak = project.clips.filter((clip) => clip.weak).length;
   const total = project.clips.reduce((sum, clip) => sum + clip.duration, 0);
-  const camera = project.clips.find((clip) => clip.camera);
+  const cameras = [...new Set(project.clips.map((clip) => clip.camera).filter(Boolean))].join(", ");
+  const COLOURS = [["rec709", "Rec.709 (normal)"], ["hlg", "HDR (HLG)"], ["applelog", "Apple Log"], ["slog2", "S-Log2"], ["slog3", "S-Log3"]];
+  const recolour = (clip) => guard(async (event) => {
+    S.project = await api(`project/${project.id}/transform`, { clip: clip.id, transform: event.target.value });
+    say(`${clip.name} is now read as ${event.target.selectedOptions[0].textContent}. Render again to see it.`);
+    draw();
+  });
   const profiles = [...new Set(project.clips.map((clip) => clip.transform))].join(", ");
   const rescan = guard(async (whisper) => {
     await track(await api(`project/${project.id}/rescan`, typeof whisper === "string" ? { whisper } : {}));
@@ -260,7 +266,7 @@ function viewFootage() {
     h("div", { class: "head" },
       h("div", {}, h("h2", {}, `${project.clips.length} clips, ${clock(total)} of footage`),
         h("p", { class: "muted" }, `${talk} with speech · ${project.clips.length - talk} b-roll · ${weak} left out as soft or dark` +
-          (camera ? ` · ${camera.camera}` : "") + ` · colour: ${profiles}`)),
+          (cameras ? ` · ${cameras}` : "") + ` · colour: ${profiles}`)),
       h("div", { class: "row" },
         S.boot.doctor.whisper ? h("label", { class: "listen" }, "Speech ",
           listenSelect(project.whisper, (value) => {
@@ -270,14 +276,19 @@ function viewFootage() {
         h("button", { class: "ghost", disabled: Boolean(S.job), onclick: rescan }, "Read the folder again"),
         h("button", { class: "primary", onclick: guard(() => go("style")) }, "Next: Style Lab"))),
     h("div", { class: "clips" }, project.clips.map((clip) => h("article", { class: "clip" + (clip.weak ? " weak" : "") },
-      h("img", { src: media("thumbs", clip.id + ".jpg"), alt: "", loading: "lazy" }),
+      h("img", { class: clip.portrait ? "tall" : "", src: media("thumbs", clip.id + ".jpg") + "&c=" + clip.transform, alt: "", loading: "lazy" }),
       h("div", { class: "body" },
         h("div", { class: "row" }, h("strong", { class: "grow" }, clip.name), h("span", { class: "mono muted" }, clip.duration.toFixed(1) + " s")),
         h("div", { class: "row" },
           h("span", { class: "tag" + (clip.kind === "talk" ? " hot" : "") }, clip.kind === "talk" ? "speech" : "b-roll"),
           clip.weak ? h("span", { class: "tag" }, "left out") : null,
+          clip.hdr ? h("span", { class: "tag", title: "HDR, toned down to normal video" }, "HDR") : null,
+          clip.portrait ? h("span", { class: "tag", title: "Shot upright" }, "portrait") : null,
           h("span", { class: "mono muted" }, "picture " + clip.score)),
         h("div", { class: "bar", title: "Picture score" }, h("i", { style: `width:${clip.score}%` })),
+        h("label", { class: "row colour" }, h("span", { class: "mono muted" }, "shot in"),
+          h("select", { "data-clip": clip.id, "aria-label": `Colour ${clip.name} was shot in`, disabled: Boolean(S.job), onchange: recolour(clip) },
+            COLOURS.map(([id, name]) => h("option", { value: id, selected: clip.transform === id }, name)))),
         clip.text ? h("p", { class: "said" }, "“" + clip.text + "”") : null)))));
 }
 

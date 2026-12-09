@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.7.0",
+    "date": "2026-12-09",
+    "title": "iPhone 15 Pro footage",
+    "items": [
+      "iPhone 15 Pro footage: .MOV clips are read next to camera clips, with the phone's name and its local time.",
+      "HDR video (HEVC 10-bit, HLG in BT.2020, Dolby Vision) is toned down to normal video by the same exact colour table as a camera's HLG.",
+      "ProRes in Apple Log is recognised (Apple, ProRes, BT.2020, no HDR tag) and gets Apple's published log curve and the BT.2020 colour conversion.",
+      "Upright clips stay upright, the phone's wobbling frame rate is made steady in the proxy, and its data tracks are left out.",
+      "Where a clip was shot never leaves the clip: proxies and renders carry none of the source's tags.",
+      "Footage page: HDR and portrait tags, every camera named, and a 'shot in' picker to correct a clip's colour by hand.",
+      "`python -m sunting demo --phone` writes clips built like an iPhone 15 Pro's files."
+    ]
+  },
+  {
     "version": "0.6.0",
     "date": "2026-12-09",
     "title": "An app with its own window",

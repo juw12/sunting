@@ -97,21 +97,50 @@ def probe(path: str | Path) -> dict:
     return json.loads(out.stdout)
 
 
+# Frame rates cameras and phones record at. A phone's clip is close to one of these, never exactly on it.
+STANDARD_RATES = [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1),
+                  (100, 1), (120000, 1001), (120, 1), (240000, 1001), (240, 1)]
+
+
+def rate(text: str) -> float:
+    """'30000/1001' -> 29.97. 0.0 when ffprobe gives nothing usable."""
+    num, _, den = str(text or "").partition("/")
+    try:
+        return float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def steady_rate(average: float, nominal: float) -> str:
+    """The constant rate to conform a clip to, as an ffmpeg fraction: the nearest standard rate."""
+    pick = nominal if nominal and abs(nominal - average) / max(average, 1e-6) < 0.02 else average
+    num, den = min(STANDARD_RATES, key=lambda r: abs(r[0] / r[1] - pick))
+    if abs(num / den - pick) / max(pick, 1e-6) > 0.02:  # an unusual rate: keep it as it is
+        return f"{round(pick * 1000)}/1000"
+    return f"{num}/{den}"
+
+
 def media_info(path: str | Path) -> dict:
-    """Duration, size, frame rate and audio presence of a file, with rotation applied."""
+    """Duration, size, frame rate, colour tags and device of a file, with rotation applied."""
     data = probe(path)
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
     audio = next((s for s in data["streams"] if s["codec_type"] == "audio"), None)
+    tags = {str(key).lower(): str(value) for key, value in data["format"].get("tags", {}).items()}
     info = {
         "duration": float(data["format"].get("duration", 0) or 0),
         "bitrate": int(data["format"].get("bit_rate", 0) or 0),
         "has_audio": audio is not None,
         "has_video": video is not None,
-        "created": data["format"].get("tags", {}).get("creation_time", ""),
+        # A phone writes its own local time; the container's creation_time is UTC.
+        "created": tags.get("com.apple.quicktime.creationdate") or tags.get("creation_time", ""),
+        "make": tags.get("com.apple.quicktime.make") or tags.get("make", ""),
+        "model": tags.get("com.apple.quicktime.model") or tags.get("model", ""),
     }
     if video:
-        num, _, den = video.get("avg_frame_rate", "25/1").partition("/")
-        fps = float(num) / float(den or 1) if float(den or 1) else 25.0
+        fps = rate(video.get("avg_frame_rate", "25/1")) or 25.0
+        nominal = rate(video.get("r_frame_rate", ""))
+        # Phones record a variable frame rate: the average is then not the stream's own rate.
+        variable = bool(nominal) and abs(nominal - fps) / fps > 0.0002
         width, height = int(video["width"]), int(video["height"])
         rotation = 0
         for side in video.get("side_data_list", []):
@@ -126,6 +155,10 @@ def media_info(path: str | Path) -> dict:
             vcodec=video.get("codec_name", ""),
             pix_fmt=video.get("pix_fmt", ""),
             transfer=video.get("color_transfer", ""),
+            primaries=video.get("color_primaries", ""),
+            rotation=rotation,
+            variable=variable,
+            steady=steady_rate(fps, nominal) if variable else "",
         )
     return info
 

@@ -81,3 +81,45 @@ def make(folder: str | Path, size: str = "1920x1080") -> Path:
             core.ffmpeg([*picture, "-f", "lavfi", "-t", "8", "-i", bursts, "-shortest",
                          "-vf", "format=yuv420p", *video, *audio, str(target)])
     return folder
+
+
+PHONE_PLACE = "+01.2345+103.8765+012.000/"  # a made-up place, written the way a phone writes where a clip was shot
+
+
+def make_phone(folder: str | Path, size: str = "640x360") -> Path:
+    """Three clips built like an iPhone 15 Pro's files, for trying and testing without a phone.
+
+    IMG_0001.MOV: HDR video (HEVC 10-bit, HLG in BT.2020) held upright, so it is stored lying down with a
+    rotation flag; its frame times wobble and it has a data track. IMG_0002.MOV: ProRes 422 HQ in Apple Log.
+    IMG_0003.MOV: normal video at 60 frames a second. All three carry the phone's QuickTime tags, a place
+    included. They are test patterns, not recordings: they show how a phone clip is read, not how it looks.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    apple = ["-movflags", "use_metadata_tags", "-metadata", "com.apple.quicktime.make=Apple",
+             "-metadata", "com.apple.quicktime.model=iPhone 15 Pro", "-metadata", "com.apple.quicktime.software=17.1",
+             "-metadata", "com.apple.quicktime.creationdate=2026-12-07T10:15:00+0700",
+             "-metadata", f"com.apple.quicktime.location.ISO6709={PHONE_PLACE}"]
+    sound = ["-f", "lavfi", "-t", "4", "-i", "sine=f=330:r=48000"]
+    hdr = "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"
+    if not (folder / "IMG_0001.MOV").exists():
+        flat = folder / "flat.mov"
+        core.ffmpeg(["-f", "lavfi", "-t", "4", "-i", f"testsrc2=s={size}:r=30", *sound,
+                     "-vf", "setpts='(N+0.2*sin(N*1.7))/30/TB'", "-fps_mode", "passthrough",
+                     "-video_track_timescale", "600", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", hdr,
+                     "-tag:v", "hvc1", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
+                     "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-c:a", "aac", "-shortest", str(flat)])
+        core.ffmpeg(["-display_rotation", "90", "-i", str(flat), "-map", "0", "-c", "copy",
+                     "-timecode", "00:00:00:00", *apple, str(folder / "IMG_0001.MOV")])
+        flat.unlink()
+    if not (folder / "IMG_0002.MOV").exists():
+        core.ffmpeg(["-f", "lavfi", "-t", "4", "-i", f"smptebars=s={size}:r=30", *sound,
+                     "-vf", "setparams=color_primaries=bt2020:colorspace=bt2020nc", "-c:v", "prores_ks",
+                     "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-shortest", *apple,
+                     str(folder / "IMG_0002.MOV")])
+    if not (folder / "IMG_0003.MOV").exists():
+        core.ffmpeg(["-f", "lavfi", "-t", "4", "-i", f"testsrc=s={size}:r=60", *sound,
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-color_primaries", "bt709",
+                     "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-shortest", *apple,
+                     str(folder / "IMG_0003.MOV")])
+    return folder

@@ -1,6 +1,6 @@
 # Sunting
 
-A local AI video editor for Sony a6400 footage. You give it a folder of camera clips; it reads them, picks the good parts, cuts a short founder-diary style video with titles and captions, and shows every cut on a review board so you can fix it before the final render. Nothing is uploaded and no API key is needed.
+A local AI video editor for Sony a6400 and iPhone 15 Pro footage. You give it a folder of camera or phone clips; it reads them, picks the good parts, cuts a short founder-diary style video with titles and captions, and shows every cut on a review board so you can fix it before the final render. Nothing is uploaded and no API key is needed.
 
 "Sunting" is Indonesian for "to edit".
 
@@ -152,6 +152,28 @@ The phone does the part that travels: reviewing the cut list away from the compu
 4. Back on the computer: **Import notes** (or **Paste notes**). One Undo takes them off again.
 
 The phone page does not hold footage, play video, trim, grade or render, and it uploads nothing: the review file and your marks stay on the phone. It works without a connection once opened.
+
+## iPhone 15 Pro footage
+
+Copy the clips off the phone as files (AirDrop, Image Capture, Finder or a cable; a messenger copy or a screen
+recording is re-encoded) and point Sunting at the folder. Camera and phone clips can be in the same folder.
+
+| The phone records | What Sunting does |
+| --- | --- |
+| HDR video: HEVC 10-bit, HLG in BT.2020, Dolby Vision on top | Toned down to normal Rec.709 video with the same exact colour table as a camera's HLG. Dolby Vision's own per-scene data is not used. |
+| Normal video (HDR off) | Used as it is. |
+| ProRes in Apple Log | Apple's published log curve and the BT.2020 colour conversion, as a table like the S-Log ones. |
+| An upright clip as a lying picture plus a rotation flag | Turned upright. |
+| A frame rate that wobbles | Made steady in the proxy, so cuts land on whole frames. |
+| Data tracks, the place and the phone's name in the file | Left out. Proxies and renders carry none of the source's tags. |
+
+Apple Log has no tag of its own in the file, so it is inferred (Apple ProRes in BT.2020 that is not HDR). If a clip
+is read wrong, change **shot in** on its card on the Footage page.
+
+Tested on clips built with ffmpeg to carry these properties (`python -m sunting demo --phone`,
+`tests/test_iphone.py`, 13 tests). **Not tested on clips from a real iPhone 15 Pro yet**: how real HDR and Apple
+Log footage looks after the conversion is unchecked. Slow motion plays at normal speed. Cinematic mode's depth,
+Spatial video's second eye and Live Photos are not used.
 
 ## As an app with its own window
 
