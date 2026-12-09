@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.1",
+    "date": "2026-12-09",
+    "title": "The Windows program gets its ffmpeg on an office PC",
+    "items": [
+      "The released 0.8.0 program was started on a second real Windows computer, an office PC, with the same 13 checks: 5 of 13. The window opened and loaded the editor, but ffmpeg never arrived, so nothing could be edited. Two faults, both fixed here.",
+      "Thirteenth fault: every download was refused over a certificate. The Python inside the program (3.12) does not accept the Windows certificate list when it holds an in-between certificate without the one that signed it; Python 3.13, which the tests and the launcher zip run on, does. A refused download is now tried again against the system's list read the way 3.13 reads it, then against certifi's list. The certificate and the name of the site are still checked every time. ffmpeg and the list of title-engine packages now go through that same download; before they had their own.",
+      "Found while proving that fix with a real Python 3.12 on that PC: a request that was sent once through a proxy cannot be sent again (urllib rewrites it for the proxy, and the second try came back 502). Every try now gets its own copy.",
+      "Fourteenth fault: on its first start the program's start page said `ffmpeg is missing. Close this, run: python -m sunting doctor --fix`, a Python command in a program that has no Python, with both buttons off, and it stayed like that after ffmpeg had arrived. The page now says that ffmpeg is being fetched, asks again every 2 s, and switches its buttons on by itself. If the fetch fails it says why and where to put `ffmpeg.exe` and `ffprobe.exe` by hand.",
+      "The check of the packed program has a 14th check for this: after a first start the page is not left saying that ffmpeg is missing (what the page was last told is written down by the program). `tests/first_start_flow.py` walks the same thing in a real browser (9 checks, run by hand).",
+      "94 tests (was 84): eight for the first start and the certificate lists, two for the window (it fetches ffmpeg while the page follows; its report waits for the answer to the page's first question)."
+    ]
+  },
+  {
     "version": "0.8.0",
     "date": "2026-12-09",
     "title": "The editor as a Windows program that needs no Python",

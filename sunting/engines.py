@@ -106,7 +106,7 @@ def registry() -> str:
     """The first npm registry that answers from this network (some office proxies block npmjs.org)."""
     for url in REGISTRIES:
         try:
-            with urllib.request.urlopen(url + "/gsap/latest", timeout=8) as response:
+            with core.open_url(url + "/gsap/latest", timeout=8) as response:
                 if response.status == 200:
                     return url
         except OSError:

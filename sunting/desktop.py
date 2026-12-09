@@ -60,17 +60,28 @@ def choose(window, kind: str) -> str:
     return str(picked if isinstance(picked, str) else picked[0])
 
 
-def window_report(window, target: str, wait: float = 60.0) -> dict:
-    """What the window really shows, written to a file, then the window is closed (the app's own smoke test)."""
+def window_report(window, target: str, wait: float = 60.0, first: str = "") -> dict:
+    """What the window really shows, written to a file, then the window is closed (the app's own smoke test).
+
+    `first` says how a first start went: "fetched" or "failed" when ffmpeg had to be fetched, "" when it was there.
+    """
     # The page's strict content policy refuses injected script, so the window is not asked what it shows.
     # The proof is on the server's side: only the page's own script can call the editor with this run's token.
-    seen = {"version": __version__, "packed": packed(), "started": False, "ffmpeg": bool(doctor.check()["ffmpeg"])}
+    seen = {"version": __version__, "packed": packed(), "started": False, "ffmpeg": bool(doctor.check()["ffmpeg"]), "first_start": first}
     end = time.time() + wait
     while time.time() < end and not seen["started"]:
         calls = list(server.PAGE_CALLS)
         if any(path.startswith("/api/state") for path, _ in calls):
             seen.update(started=True, page_calls=[path for path, _ in calls], browser=calls[0][1])
         time.sleep(0.5)
+    if first:
+        # A page that loaded while ffmpeg was on its way was told so. Only by asking again, by itself, does it
+        # learn how that ended. What it was last told is the proof that it is not left showing the old state.
+        # Its first question may still be on its way to an answer (the first look at a new ffmpeg takes seconds).
+        patient = time.time() + 20
+        while time.time() < patient and (not server.PAGE_TOLD or server.PAGE_TOLD.get("fetch") == "fetching"):
+            time.sleep(0.5)
+        seen["page_told"] = dict(server.PAGE_TOLD)
     try:
         seen["address"] = window.get_current_url() or ""
     except Exception as error:  # some window kinds cannot say
@@ -93,17 +104,17 @@ def run(report: str = "") -> int:
     threading.Thread(target=web.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{web.server_address[1]}/"
     print(f"Sunting {__version__} app window on {address} (packed: {packed()}, tools: {tools or 'PATH'}, log: {log})", flush=True)
+    if not doctor.check()["ready"]:  # said before the page loads, so the page never shows a command to type
+        doctor.FETCH.update(state="fetching", note="")
     window = webview.create_window(TITLE, address, width=1440, height=900, min_size=(390, 600), background_color="#0E0E0E")
     server.PICKER = lambda kind: choose(window, kind)
 
     def after_start() -> None:
-        if not doctor.check()["ready"]:
-            try:
-                doctor.fetch_ffmpeg(print)
-            except Exception as error:  # no network, or a system with no download: the page says ffmpeg is missing
-                print(f"ffmpeg could not be fetched: {error}", flush=True)
+        first = ""
+        if doctor.FETCH["state"] == "fetching":  # the page follows it and switches its buttons on
+            first = "fetched" if doctor.fetch_for_window(print) else "failed"
         if report:
-            print("window report:", json.dumps(window_report(window, report)), flush=True)
+            print("window report:", json.dumps(window_report(window, report, first=first)), flush=True)
 
     store = core.data_root() / "window"
     store.mkdir(parents=True, exist_ok=True)
