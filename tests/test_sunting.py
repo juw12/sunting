@@ -335,8 +335,49 @@ def test_style_match_scores_numbers_and_tuning_never_makes_it_worse(project):
     tuned = style.tune_to_reference(learned, project["clips"])
     assert tuned["match"]["before"] == before["score"]
     assert tuned["match"]["score"] >= before["score"] + 5  # the loop moved the sliders towards the reference
+    assert before["clips"] == [clip["id"] for clip in clips]  # the frames shown under the reference are these clips
     with pytest.raises(ValueError):
         style.match(style.get_style("founder-pov"), project["clips"])
+    # grain is a texture, not a colour: it is left off while colour is measured, or its specks read as saturation
+    grainy, quiet = style.get_style("founder-pov"), style.get_style("founder-pov")
+    grainy["grade"]["grain"], quiet["grade"]["grain"] = 0.6, 0
+    assert style.own_numbers(grainy, clips[:1]) == style.own_numbers(quiet, clips[:1]) and grainy["grade"]["grain"] == 0.6
+    # a style learned before 0.4.0 has five numbers, not nine; it is still scored and matched
+    older = dict(learned, measured={key: reference[key] for key in ("contrast", "saturation", "warmth", "black", "white")})
+    assert set(style.match(older, project["clips"])["reference"]) == set(older["measured"])
+    assert style.tune_to_reference(older, project["clips"], rounds=2)["match"]["score"] >= 0
+
+
+def test_colour_apart_from_the_tint_follows_saturation_and_not_a_tint():
+    import cv2
+
+    rng = np.random.default_rng(7)
+    patches = rng.uniform(0.15, 0.85, size=(9, 16, 3)).astype(np.float32)
+    plain = cv2.resize(patches, (160, 90), interpolation=cv2.INTER_NEAREST)  # BGR, 0 to 1
+    grey = plain @ np.array([0.0722, 0.7152, 0.2126], dtype=np.float32)
+
+    def numbers(picture):
+        return style.picture_numbers(np.clip(picture * 255, 0, 255).astype(np.uint8))
+
+    half = grey[:, :, None] + (plain - grey[:, :, None]) * 0.5                    # the saturation slider at one half
+    warm = half + np.array([-0.06, 0.0, 0.06], dtype=np.float32)                   # then a warm tint over everything
+    split = half + (grey[:, :, None] - 0.5) * np.array([-0.2, 0.0, 0.2], dtype=np.float32)  # warm highlights, cool shadows
+    base, halved, tinted, toned = numbers(plain), numbers(half), numbers(warm), numbers(split)
+    assert 0.4 < halved["colour"] / base["colour"] < 0.6          # half the saturation: about half the number
+    assert abs(tinted["colour"] / halved["colour"] - 1) < 0.1     # a tint does not move it
+    assert abs(toned["colour"] / halved["colour"] - 1) < 0.15     # nor does a tint that follows brightness
+    assert tinted["saturation"] > halved["saturation"] * 1.1      # the plain saturation number is fooled by the tint
+    assert tinted["warmth"] > halved["warmth"] + 0.1 and toned["split"] > halved["split"] + 0.05
+
+
+def test_a_known_look_comes_back_closer_than_no_look_at_all(project, tmp_path):
+    clips = style.judge_clips(project["clips"])
+    truth = {"grade": {"exposure": 0.15, "contrast": 1.1, "saturation": 0.85, "warmth": 0.4, "split": 0.4, "fade": 0.05, "rolloff": 0.04}}
+    assert style.picture_distance(style.merged(truth), style.merged(truth), clips[:1]) < 0.5  # the same look twice: no difference
+    assert style.picture_distance(style.merged({}), style.merged(truth), clips[:1]) > 2  # a look is a difference you can see
+    back = style.round_trip(project["clips"], truth, tmp_path)
+    assert back["frames"] == len(clips) and not list(tmp_path.iterdir())  # the video it learned from is not kept
+    assert back["tuned"] < back["plain"], back  # learned from the video alone, then matched: closer than doing nothing
 
 
 def test_phone_review_file_and_notes_round_trip(planned):
@@ -420,6 +461,56 @@ def test_a_cut_plays_on_the_board_with_its_look(site, planned):
     card = next((item for item in planned["edl"]["beats"] if item["type"] == "card"), None)
     for wrong in ([card["id"]] if card else []) + ["nope"]:
         assert ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": wrong})[0].status == 404
+
+
+def grey_frame(path, number: int, chain: str, width: int, height: int) -> np.ndarray:
+    """Frame `number` of a file after a filter chain, as grey levels."""
+    picked = (chain + "," if chain else "") + f"select=eq(n\\,{number})"
+    raw = subprocess.run(
+        [core.tool("ffmpeg"), "-v", "error", "-i", str(path), "-vf", picked, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(raw, np.uint8).reshape(height, width).astype(np.float32)
+
+
+def test_scrubbing_with_the_look_shows_the_same_frame_the_slider_names(site, planned):
+    project_id = planned["id"]
+    beat = next(item for item in planned["edl"]["beats"] if item["type"] != "card")
+    reply, payload = ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": beat["id"], "scrub": True})
+    assert reply.status == 200, payload
+    made = json.loads(payload)
+    clip = next(item for item in planned["clips"] if item["id"] == beat["clip"])
+    assert (made["first"], made["last"]) == render.scrub_frames(beat, clip, made["fps"]) and made["fps"] == clip["fps"]
+    path = core.project_dir(project_id) / "cuts" / made["file"]
+    assert frame_count(str(path)) == made["last"] - made["first"] + 1  # one frame of the file for each step of the slider
+    streams = {stream["codec_type"]: stream for stream in core.probe(path)["streams"]}
+    width, height = render.frame_size(planned["edl"], "preview")
+    assert (streams["video"]["width"], streams["video"]["height"]) == (width, height)
+    assert streams["audio"]["codec_name"] == "aac"  # the sound under the slider
+    shown = json.loads(ask(site, "GET", f"/api/project/{project_id}")[1])["clips"]
+    # the page is told which clips have sound; without this it never played any
+    assert [row["has_audio"] for row in shown] == [item["has_audio"] for item in planned["clips"]] and any(row["has_audio"] for row in shown)
+    assert not any("path" in row for row in shown)
+    assert ask(site, "GET", f"/media/{project_id}/cuts/{made['file']}")[0].status == 200
+    stamp = path.stat().st_mtime_ns
+    assert json.loads(ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": beat["id"], "scrub": True})[1]) == made
+    assert path.stat().st_mtime_ns == stamp and not list(path.parent.glob("*.part.*"))
+    assert ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": "nope", "scrub": True})[0].status == 404
+
+    # frame k of the file is frame first + k of the clip: checked on the clip whose picture moves every frame
+    look = style.saved_or_default(planned["style"])
+    moving = next(item for item in planned["clips"] if Path(item["path"]).name == "C0001.MP4")
+    stretch = {"id": "probe", "type": "clip", "clip": moving["id"], "in": 1.48, "out": 2.2, "crop": 0.5}
+    probe = render.scrub_preview(planned, stretch, planned["edl"], look)
+    assert probe["first"] == 12  # (1.48 - 1) s at 25 frames a second
+    file = core.project_dir(project_id) / "cuts" / probe["file"]
+    chain = ",".join([render.geometry(width, height, probe["fps"], 0.5), *render.transform_filters(moving["transform"], "", moving.get("primaries", "")),
+                      *render.look_filters(look, width, height)])
+    for step in (0, 1, 17, probe["last"] - probe["first"]):
+        shown = grey_frame(file, step, "", width, height)
+        apart = {offset: float(np.abs(shown - grey_frame(moving["proxy"], probe["first"] + step + offset, chain, width, height)).mean())
+                 for offset in (-1, 0, 1) if 0 <= probe["first"] + step + offset < int(moving["duration"] * probe["fps"])}
+        assert min(apart, key=apart.get) == 0, (step, apart)
 
 
 def test_the_listening_choice_is_checked_and_remembered(site, planned, monkeypatch):

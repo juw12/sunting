@@ -89,6 +89,13 @@ def edit(folder: Path, name: str, template: str = "day-diary", whisper: str = "b
     return project, counted, record
 
 
+# Two looks made with the app's own sliders. Each is put on the camera clips, learned back from that video, and compared.
+ROUND_TRIPS = {
+    "warm and faded": {"grade": {"exposure": 0.15, "contrast": 1.1, "saturation": 0.85, "warmth": 0.4, "split": 0.4, "fade": 0.05, "rolloff": 0.04}},
+    "cool and hard": {"grade": {"exposure": -0.2, "contrast": 1.2, "saturation": 1.15, "warmth": -0.35, "split": 0.1}},
+}
+
+
 def footage(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -131,6 +138,12 @@ def footage(args) -> int:
     note("the finished video is neither dark nor washed out", 25 <= graded["middle"] <= 215 and graded["spread"] > 60, graded)
     still(record["path"], record["seconds"] / 2, out / f"{args.transform}-render.jpg")
     core.write_json(out / f"{args.transform}-levels.json", table)
+    # does a known look come back when it is learned from a video of these same clips, then matched on them?
+    for name, truth in ROUND_TRIPS.items():
+        back = style.round_trip(project["clips"], truth, work)
+        print(json.dumps({"round trip": name, **back}), flush=True)
+        note(f"a known look ({name}) comes back closer than no look at all", back["tuned"] < back["plain"],
+             f"colour difference {back['plain']} with no look, {back['guessed']} learned from the video alone, {back['tuned']} after matching (about 2 is just visible)")
     shutil.rmtree(work, ignore_errors=True)
     return finish()
 

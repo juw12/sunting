@@ -21,7 +21,7 @@ const S = {
   boot: null, project: null, step: "footage", look: null, lookDirty: false, frameClip: null, job: null, toast: "",
   news: false, pick: null, engine: "builtin", mode: "preview", form: { name: "", footage: "", whisper: "base" }, params: {}, learn: { source: "", name: "" },
   stills: { before: "", after: "" }, saveTimer: 0, stillTimer: 0, toastTimer: 0, playing: null,
-  undo: [], redo: [], lastBeats: null, match: null, phone: null,
+  undo: [], redo: [], lastBeats: null, match: null, phone: null, scrub: { look: false, sound: true },
 };
 
 // ---------- helpers
@@ -541,7 +541,14 @@ function matchPanel(look) {
   if (!look.measured) return null;
   const refs = (S.boot.styles.find((style) => style.id === look.id) || {}).refs || 0;
   const data = S.match && S.match.id === look.id ? S.match.data : null;
-  const measure = guard(async () => { S.match = { id: look.id, data: await api("match", { project: S.project.id, style: S.look }) }; draw(); });
+  const measure = guard(async () => {
+    const found = await api("match", { project: S.project.id, style: S.look });
+    // the same clips the numbers come from, with this style on, to look at next to the reference frames
+    const mine = await Promise.all(found.clips.slice(0, 3).map((clip) => api("still", { project: S.project.id, clip, style: S.look, graded: true })));
+    for (const old of (S.match && S.match.mine) || []) URL.revokeObjectURL(old);
+    S.match = { id: look.id, data: found, mine: mine.map((image) => URL.createObjectURL(image)) };
+    draw();
+  });
   const tune = guard(async () => {
     if (S.lookDirty) await saveLook();
     const made = await track(await api("tune", { project: S.project.id, style: S.look.id }));
@@ -551,12 +558,15 @@ function matchPanel(look) {
     say(`Matched on your footage: ${made.match.score}/100 (was ${made.match.before}).`);
     draw();
   });
-  const rows = [["contrast", "Contrast"], ["saturation", "Colour"], ["warmth", "Warmth"], ["black", "Blacks"], ["white", "Whites"]];
+  const rows = [["contrast", "Contrast"], ["saturation", "Colour"], ["warmth", "Warmth"], ["black", "Blacks"], ["white", "Whites"],
+    ["mid", "Brightness"], ["split", "Warm highlights, cool shadows"], ["corners", "Corners against the middle"], ["colour", "Colour apart from the tint"]].filter(([key]) => !data || key in data.reference);
   return h("div", { class: "panel stack", id: "match" },
     h("h3", {}, "How close is it to the reference?"),
-    h("p", { class: "muted" }, "The reference frames next to the numbers of your own footage with this style on. The score compares numbers (contrast, colour, warmth, black and white level), not taste."),
+    h("p", { class: "muted" }, "Frames of the reference above frames of your own footage with this style on, and the numbers of both. The score compares numbers (contrast, colour, warmth, brightness, black and white level, warm highlights over cool shadows, dark corners, colour apart from the tint), not taste."),
     refs ? h("div", { class: "refs" }, Array.from({ length: refs }, (_, index) =>
       h("img", { alt: `Reference frame ${index + 1}`, src: `/api/refstill/${look.id}/${index}?k=${token}` }))) : null,
+    data && S.match.mine.length ? h("div", { class: "refs", id: "match-mine" }, S.match.mine.map((src, index) =>
+      h("img", { alt: `Your frame ${index + 1} with this style`, src }))) : null,
     look.match ? h("p", { id: "match-saved" }, h("b", {}, `${look.match.score}/100`), ` after matching on ${look.match.frames} of your clips (it was ${look.match.before} before).`) : null,
     data ? h("table", { class: "numbers", id: "match-numbers" },
       h("tr", {}, h("th", {}, ""), h("th", {}, "Reference"), h("th", {}, "Yours")),
@@ -576,9 +586,10 @@ function summarise() {
 function playCut(video, beat) {
   if (S.playing && S.playing !== video) S.playing.pause();
   S.playing = video;
-  if (video.dataset.look) {
-    // this picture last played the cut with its look; go back to the plain clip
+  if (video.dataset.look || video.dataset.scrub) {
+    // this picture last showed the cut with its look; go back to the plain clip
     delete video.dataset.look;
+    delete video.dataset.scrub;
     video.classList.remove("look");
     video.src = media("proxies", beat.clip + ".mp4") + "#t=" + beat.in;
   }
@@ -601,6 +612,7 @@ async function playLook(video, beat, button) {
     if (S.playing && S.playing !== video) S.playing.pause();
     S.playing = video;
     video.removeAttribute("data-src");
+    delete video.dataset.scrub;
     video.dataset.look = made.file;
     video.classList.add("look");
     video.src = media("cuts", made.file);
@@ -623,21 +635,79 @@ function scrubRow(video, beat, clip, index) {
   const readout = h("span", { class: "mono muted at" }, label(Math.round(beat.in * fps)));
   const slider = h("input", { type: "range", min: first, max: last, step: 1, value: Math.round(beat.in * fps), "aria-label": `Scrub cut ${index + 1}`,
     "data-key": `${beat.id}.scrub`, oninput: () => show(Number(slider.value)) });
-  const show = (frame) => {
+  let made = null, madeFor = "", turn = 0;
+  const settle = (at, frame, mine) => {
+    // a short piece of the sound at this frame, then back to the frame itself
+    const done = () => { if (mine === turn) delete video.dataset.busy; };
+    if (!S.scrub.sound || !clip.has_audio) return done();
+    video.muted = false;
+    const started = video.play();
+    if (!started || !started.then) return done();
+    started.then(() => setTimeout(() => {
+      if (mine !== turn) return;
+      video.pause();
+      video.muted = true;
+      video.dataset.heard = String(frame);
+      video.addEventListener("seeked", done, { once: true });
+      video.currentTime = at;
+    }, 90)).catch((error) => {  // a browser may refuse sound before the first click
+      video.muted = true;
+      video.dataset.heard = "refused: " + (error && error.name || "unknown");
+      done();
+    });
+  };
+  const show = async (frame) => {
+    const mine = ++turn;
     if (S.playing) S.playing.pause();
     video.pause();
-    if (video.dataset.look) {
+    video.muted = true;
+    video.dataset.busy = "1";
+    readout.textContent = label(frame);
+    let at = (frame + 0.5) / fps;  // the middle of the frame, so rounding never shows its neighbour
+    if (S.scrub.look) {
+      // the same frames as the export will show them: cropped, converted from the camera's curve, graded
+      const key = JSON.stringify([beat.in, beat.out, beat.crop]);
+      if (!made || madeFor !== key) {
+        try {
+          clearTimeout(S.saveTimer);
+          await api(`project/${S.project.id}/edl`, { edl: S.project.edl }, "PUT");
+          made = await api(`project/${S.project.id}/cut`, { beat: beat.id, scrub: true });
+          madeFor = key;
+        } catch (error) {
+          if (mine === turn) delete video.dataset.busy;
+          return say(error.message);
+        }
+      }
+      if (mine !== turn) return;  // the slider has moved on while the file was being made
+      if (video.dataset.scrub !== made.file) {
+        delete video.dataset.look;
+        video.removeAttribute("data-src");
+        video.dataset.scrub = made.file;
+        video.classList.add("look");
+        video.src = media("cuts", made.file);
+      }
+      at = (frame - made.first + 0.5) / made.fps;
+    } else if (video.dataset.look || video.dataset.scrub) {
       delete video.dataset.look;
+      delete video.dataset.scrub;
       video.classList.remove("look");
       video.src = media("proxies", beat.clip + ".mp4");
     } else if (video.dataset.src) {
       video.src = video.dataset.src;
       video.removeAttribute("data-src");
     }
-    video.muted = true;
-    video.currentTime = (frame + 0.5) / fps;  // the middle of the frame, so rounding never shows its neighbour
-    readout.textContent = label(frame);
+    video.addEventListener("seeked", () => { if (mine === turn) settle(at, frame, mine); }, { once: true });
+    video.currentTime = at;
   };
+  const toggle = (what, name, title) => h("button", { class: "small" + (S.scrub[what] ? " on" : ""), title, "data-scrub": what,
+    "aria-pressed": String(S.scrub[what]), onclick: () => {
+      S.scrub[what] = !S.scrub[what];
+      for (const button of root.querySelectorAll(`button[data-scrub="${what}"]`)) {
+        button.classList.toggle("on", S.scrub[what]);
+        button.setAttribute("aria-pressed", String(S.scrub[what]));
+      }
+      show(Number(slider.value));
+    } }, name);
   const step = (by) => () => {
     slider.value = Math.max(first, Math.min(last, Number(slider.value) + by));
     show(Number(slider.value));
@@ -656,7 +726,9 @@ function scrubRow(video, beat, clip, index) {
     h("button", { class: "small", title: "One frame on", "aria-label": "One frame on", onclick: step(1) }, "›"),
     readout,
     h("button", { class: "small", title: "Start the cut on the frame shown", onclick: cutHere("in") }, "Start here"),
-    h("button", { class: "small", title: "End the cut after the frame shown", onclick: cutHere("out") }, "End here"));
+    h("button", { class: "small", title: "End the cut after the frame shown", onclick: cutHere("out") }, "End here"),
+    toggle("look", "look", "Scrub with the look: cropped, converted and graded as the export will be"),
+    toggle("sound", "sound", "Hear a short piece of the sound at each frame"));
 }
 function watchPictures() {
   const waiting = root.querySelectorAll("video[data-src]");

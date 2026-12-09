@@ -46,7 +46,7 @@ def project_view(project: dict) -> dict:
     """What the page needs: clips without disk paths, the edit, its length, the renders."""
     clips = [
         {key: clip.get(key) for key in ("id", "name", "duration", "width", "height", "fps", "camera", "gamma", "transform",
-                                        "kind", "score", "text", "transcribed", "created")}
+                                        "kind", "score", "text", "transcribed", "created", "has_audio")}
         for clip in project["clips"]
     ]
     shots = [c["score"] for c in clips if c["kind"] != "talk" and c["score"] is not None]
@@ -449,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
             beat = next((item for item in edl.get("beats", []) if item.get("id") == wanted and item.get("type") != "card"), None)
             if not beat:
                 raise ApiError(404, "no such cut")
+            if data.get("scrub"):  # the stretch under the slider, frame for frame, with the look and the sound
+                return self.send_json(render.scrub_preview(project, beat, edl, style.saved_or_default(project["style"])))
             return self.send_json({"file": render.cut_preview(project, beat, edl, style.saved_or_default(project["style"]))})
         if action == "phone":
             return self.send_json(core.start_job("phone", lambda job: phone.write_pack(core.load_project(project_id), job), project_id).public())

@@ -7,9 +7,9 @@ A local AI video editor for Sony a6400 footage. You give it a folder of camera c
 ## The five steps in the app
 
 1. **Footage** - point at the folder from the card. Each clip gets a small proxy, a picture score (sharpness, light, shake) and a Whisper transcript. How carefully speech is heard is a choice (quick, careful, most careful, rough, off); the careful settings download a larger model the first time and take longer. Repeated lines keep only the last take. Soft or dark shots are left out and marked.
-2. **Style Lab** - pick a look, move the sliders and see the grade on a frame of your own footage. Save it as your own style, or learn pace and colour from a reference video (a file, or a link through yt-dlp). A learned style is then matched on your own footage: Sunting grades your frames, measures them against the reference, corrects the sliders and shows the reference frames, both sets of numbers and a score out of 100. The reference video is deleted after measuring; the numbers and three small frames are kept.
+2. **Style Lab** - pick a look, move the sliders and see the grade on a frame of your own footage. Save it as your own style, or learn pace and colour from a reference video (a file, or a link through yt-dlp). A learned style is then matched on your own footage: Sunting grades your frames, measures them against the reference, corrects the sliders (exposure, contrast, colour, warmth, split toning, fade, highlight roll-off, vignette) and shows the reference frames above frames of your own footage with the style on, both sets of numbers and a score out of 100. The reference video is deleted after measuring; the numbers and three small frames are kept.
 3. **Template** - Day X diary, Week recap, Montage or Talking point. Fill in the day number, title and length.
-4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Each cut plays in place, plain or **with look** (cropped and graded as the export will show it), and has a slider that stops on any single frame of the clip; the frame shown can be made the cut's start or end. Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
+4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Each cut plays in place, plain or **with look** (cropped and graded as the export will show it), and has a slider that stops on any single frame of the clip, as the camera's own picture or with the **look** on, with a short piece of the **sound** at each stop; the frame shown can be made the cut's start or end. Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
 5. **Export** - quick preview from the proxies or the final render from the camera files. Titles by the built-in engine, Remotion or HyperFrames. Every render is kept as a version.
 
 ## Start
@@ -70,7 +70,8 @@ Both optional engines render a transparent overlay that ffmpeg lays over the cut
 
 - Music: only your own file. Nothing is downloaded or generated.
 - yt-dlp is for measuring a reference you are allowed to download. Sunting stores numbers and three small frames, never the video.
-- The style match score compares numbers (contrast, colour, warmth, black and white level). It does not judge taste, framing or music.
+- The style match score compares nine numbers (contrast, colour, warmth, brightness, black and white level, warm highlights over cool shadows, corners against the middle, colour apart from the tint). It does not judge taste, framing or music.
+- How close a learned style comes is known only for the best case: a look made with Sunting's own sliders, on the same clips, comes back within a colour difference of 2 to 4 (Delta E; about 2 is just visible; see the field checks). A real reference is other footage graded in another tool and will come back less well. Matching is a starting point for the sliders, not a copy of a grade.
 - The server listens on 127.0.0.1 only, with a per-run token. It is a single-user tool.
 
 ## Tested on real camera files
@@ -126,7 +127,7 @@ The phone page does not hold footage, play video, trim, grade or render, and it 
 | Version | How to get it | State |
 | --- | --- | --- |
 | Windows | `Sunting-Windows.zip` from the [latest release](https://github.com/juw12/sunting/releases/latest), open `Sunting.bat` | The full editor. Built and tested here (Windows 11, Python 3.13, ffmpeg 8.0, Edge); tests also run on GitHub's Windows machines. Needs Python 3.10 or newer. |
-| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (36 checks each). Those machines are Apple-silicon Macs with Python 3.12. The first version (0.1.0) was also run once on an Intel MacBook Pro with Python 3.14: there `pip install` could not install the speech part, because onnxruntime had no build for that pair. The fix made on that Mac is not in this repo yet, so on such a Mac expect speech recognition not to install. Not yet used by a person on their own Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
+| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (41 checks each). Those machines are Apple-silicon Macs with Python 3.12. The first version (0.1.0) was also run once on an Intel MacBook Pro with Python 3.14: there `pip install` could not install the speech part, because onnxruntime had no build for that pair. The fix made on that Mac is not in this repo yet, so on such a Mac expect speech recognition not to install. Not yet used by a person on their own Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
 | iPhone | Open <https://juw12.github.io/sunting/> in Safari, Share, **Add to Home Screen** | The phone review page as a home-screen app. Checked in Safari's engine with an iPhone profile and opened in Safari in the iOS Simulator; not yet on a physical iPhone. |
 | Android | `Sunting-android.apk` from the latest release (Android 8 or newer): open the file and allow installing it. Or open the page in Chrome, menu, **Install app** | The same review page wrapped as an app. Built and signed in CI. The released APK is installed and used in an Android 14 emulator (10 checks); not on Google Play and not yet on a physical phone. |
 
@@ -136,9 +137,9 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 44 tests on synthetic clips, a minute or two
+python -m pytest -q                 # 47 tests on synthetic clips, a minute or two
 python -m sunting serve --no-browser --port 8791
-python tests/ui_flow.py             # walks the whole app in Edge, 36 checks
+python tests/ui_flow.py             # walks the whole app in Edge, 41 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks
 ```
 

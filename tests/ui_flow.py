@@ -112,11 +112,17 @@ with sync_playwright() as play:
     saved = page.locator("#match-saved").inner_text()
     note("a learned style is matched on my footage straight away", "/100" in saved, saved)
     until("() => [...document.querySelectorAll('#match .refs img')].length === 3 && [...document.querySelectorAll('#match .refs img')].every((i) => i.naturalWidth > 0)", timeout=20)
-    note("three reference frames are shown next to my own", True)
+    note("three reference frames are shown", True)
     page.locator("#match-measure").click()
     until("() => Boolean(document.getElementById('match-numbers'))", timeout=60)
     numbers = page.locator("#match-numbers").inner_text()
-    note("reference and own numbers are listed with a score", "Contrast" in numbers and "/100" in numbers, numbers.replace("\n", " ")[:120])
+    note("reference and own numbers are listed with a score", "Contrast" in numbers and "Brightness" in numbers and "/100" in numbers, numbers.replace("\n", " ")[:150])
+    try:
+        until("() => { const own = [...document.querySelectorAll('#match-mine img')]; return own.length >= 1 && own.every((i) => i.naturalWidth > 0 && i.src.startsWith('blob:')); }", timeout=30)
+        own = page.locator("#match-mine img").count()
+    except TimeoutError:
+        own = 0
+    note("my own frames with the style on are shown under the reference frames", own >= 1, f"{own} frames")
     page.locator("#match").scroll_into_view_if_needed()
     page.screenshot(path=str(out / "flow-2b-match.png"))
     shutil.rmtree(reference.parent, ignore_errors=True)
@@ -200,11 +206,12 @@ with sync_playwright() as play:
     shown = [0, True, False, ""]
     for _ in range(20):
         page.wait_for_timeout(500)
-        shown = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentTime, v.seeking, v.paused, document.querySelector('article.beat .scrub .at').textContent]; }")
+        shown = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentTime, v.seeking || Boolean(v.dataset.busy), v.paused, document.querySelector('article.beat .scrub .at').textContent, v.dataset.heard || '']; }")
         if not shown[1] and shown[2]:
             break
     exact = abs(shown[0] - (target + 0.5) / rate) < 0.5 / rate
     note("the slider stops on the exact frame asked for", exact and shown[2] and f"frame {target}" in shown[3], f"{shown[0]:.3f} s, {shown[3]}")
+    note("a short piece of the sound plays at that frame, then the picture is back on it", shown[4] == str(target) and exact, f"heard at frame {shown[4] or 'none'}")
     page.locator("article.beat").nth(0).get_by_text("Start here").click()
     page.wait_for_timeout(1300)
     moved_in = api("project/" + project_id)["edl"]["beats"][0]["in"]
@@ -212,6 +219,38 @@ with sync_playwright() as play:
     page.wait_for_timeout(1300)
     back_in = api("project/" + project_id)["edl"]["beats"][0]["in"]
     note("the frame shown becomes the cut's start, and Undo takes it back", abs(moved_in - target / rate) < 0.0011 and back_in == cut["in"], f"{cut['in']} -> {moved_in} -> {back_in}")
+    # 5c. the same slider with the look on: the frames come from a graded file made for this stretch
+    first_frame = int(max(0.0, cut["in"] - 1) * rate + 0.5)
+    state = "() => { const v = document.querySelector('article.beat video'); return [v.currentSrc, v.currentTime, v.seeking || Boolean(v.dataset.busy), v.paused, v.videoWidth, v.videoHeight]; }"
+
+    def settled(want):
+        got = ["", 0, True, False, 0, 0]
+        for _ in range(60):  # the graded stretch is made on the first ask
+            page.wait_for_timeout(500)
+            got = page.evaluate(state)
+            if want in got[0] and not got[2] and got[3]:
+                break
+        return got
+
+    target = int(slider.evaluate("(el) => Number(el.value)"))  # Undo drew the board again, so the slider is back on the cut's start
+    page.locator("article.beat").nth(0).locator('button[data-scrub="look"]').click()
+    graded = settled("/cuts/s")
+    pressed = page.evaluate("() => [...document.querySelectorAll('button[data-scrub=\"look\"]')].map((b) => b.getAttribute('aria-pressed'))")
+    frame = api("project/" + project_id)["edl"]
+    upright = frame["height"] > frame["width"]
+    on_frame = abs(graded[1] - (target - first_frame + 0.5) / rate) < 0.5 / rate
+    note("scrubbing with the look shows the same frame, graded and in the export's shape",
+         "/cuts/s" in graded[0] and on_frame and graded[3] and (graded[5] > graded[4]) == upright and set(pressed) == {"true"},
+         f"{graded[1]:.3f} s into the graded stretch for frame {target}, {graded[4]}x{graded[5]}")
+    slider.evaluate("(el, frame) => { el.value = frame; el.dispatchEvent(new Event('input', {bubbles: true})); }", target + 3)
+    page.wait_for_timeout(300)
+    stepped = settled("/cuts/s")
+    note("the graded slider moves frame by frame in the same file", stepped[0] == graded[0] and abs(stepped[1] - graded[1] - 3 / rate) < 0.5 / rate,
+         f"{graded[1]:.3f} -> {stepped[1]:.3f} s for 3 frames at {rate} fps")
+    page.locator("article.beat").nth(0).locator('button[data-scrub="look"]').click()
+    plain = settled("/proxies/")
+    note("turning the look off goes back to the camera's own picture on the same frame",
+         "/proxies/" in plain[0] and abs(plain[1] - (target + 3 + 0.5) / rate) < 0.5 / rate, f"{plain[1]:.3f} s")
     page.locator("article.beat").nth(0).locator("button.look").click()
     seen = ["", 0, 0, 0]
     for _ in range(40):  # the cut is made on the first ask, which takes a few seconds on a busy machine
@@ -219,8 +258,6 @@ with sync_playwright() as play:
         seen = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentSrc, v.readyState, v.videoWidth, v.videoHeight]; }")
         if "/cuts/" in seen[0] and seen[1] >= 2:
             break
-    frame = api("project/" + project_id)["edl"]
-    upright = frame["height"] > frame["width"]
     note("a cut plays with its look, in the export's shape", "/cuts/" in seen[0] and seen[1] >= 2 and (seen[3] > seen[2]) == upright, f"{seen[2]}x{seen[3]}")
     page.screenshot(path=str(out / "flow-3-board.png"))
 
