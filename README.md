@@ -85,20 +85,20 @@ Besides the synthetic test clips, 0.2.0 was run on eight real Sony 4K clips stra
 
 Two faults showed up only on the real clips and are fixed: with few clips the montage sliced one clip into back-to-back 0.7 s pieces (37 cuts, now 25 longer ones), and film grain pushed the final to 74 Mbit/s (278 MB for 30 s, now capped at 20 Mbit/s for 1080x1920: 76 MB).
 
-### Field checks (0.3.0)
+### Field checks (0.3.0 and 0.3.1)
 
-Things the synthetic tests cannot show are run by a separate workflow, [`field.yml`](.github/workflows/field.yml), on GitHub's machines with `scripts/field.py`. Results of the run on 9 Dec 2026:
+Things the synthetic tests cannot show are run by a separate workflow, [`field.yml`](.github/workflows/field.yml), on GitHub's machines with `scripts/field.py`. Results of the run on 0.3.1 (9 Dec 2026, run 48253089028):
 
 | Check | Result |
 | --- | --- |
 | a6400 S-Log3 (two 4K 25p clips, `ILCE-6400`, PP with S-Log3 and S-Gamut3.Cine) | 19 of 19. Camera and picture profile read from inside the MP4. After the transform the tonal spread went from 104 to 204 and from 124 to 224 (of 255), saturation from 0.05 to 0.17 and from 0.10 to 0.31, under 0.6 % of pixels clipped, none crushed. |
 | S-Log2 (one 4K 24p clip from an a7S II, `ILCE-7SM2`; run on the build computer, not on GitHub) | 11 of 11. Camera read from the XML inside the MP4, picture profile from the camera's timed data track. Tonal spread from 119 to 215, saturation from 0.05 to 0.13, nothing clipped or crushed. |
 | a6400 HLG (two 4K 25p clips, BT.2020) | 15 of 15. Under 0.8 % clipped, at most 2.2 % crushed, middle grey at 53 to 59. |
-| Real speech (60 s of a public-domain NASA talk) | 9 of 9. 155 words heard, every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture. |
+| Real speech (60 s of a public-domain NASA talk) | 9 of 9 with the quick setting (153 words heard) and 9 of 9 with the careful one (154 words). Every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture. The two transcripts differ by one word, so on this clear recording the careful setting was not better. |
 | Learn a style from a link (a Creative Commons film on the Internet Archive) | 4 of 4, and the measured cut count agrees with ffmpeg's own scene detector (138 against 123 over 10 minutes). |
-| Windows and Mac downloads (unzipped and used on GitHub's Windows and Mac machines; on the Mac in Chromium and in Safari's engine) | 33 of 33 in all three. |
+| Windows and Mac downloads (unzipped and used on GitHub's Windows and Mac machines; on the Mac in Chromium and in Safari's engine) | 36 of 36 in all three. |
 | iPhone (Safari's engine with an iPhone 14 profile, and Safari in the iOS Simulator) | 11 of 11; the live page opens in Safari on a simulated iPhone 17 Pro. |
-| Android (the released APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
+| Android (the released 0.3.1 APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, reports version 0.3.1, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
 
 The a6400 and a7S II clips are sample files other owners shared publicly. They were used for the measurement and not kept; I looked at the before and after frames once and deleted them.
 
@@ -108,7 +108,7 @@ Still not verified:
 
 - Learning a style from a **YouTube** link. YouTube asked GitHub's machines to sign in (three different player clients tried), and the office network this was built on blocks YouTube. It should work on a home connection; that has not been seen. A downloaded file always works.
 - A physical iPhone, Android phone or Mac in someone's hands. The simulator, emulator and GitHub Mac are the real operating systems, but nobody has held the device.
-- Whisper's `base` model mishears some words (it heard "science.nasa.gov" as "science.nacid.gov" in one run). Since 0.3.1 the app lets you choose a more careful setting (`small` or `medium`, also `--whisper` on the command line); they are slower.
+- Whisper's `base` model mishears some words (it heard "science.nasa.gov" as "science.nacid.gov" in one run). Since 0.3.1 the app lets you choose a more careful setting (`small` or `medium`, also `--whisper` on the command line); they are slower. The field run used `small` on the same talk and it heard one word more than `base`, so whether it hears better on harder sound (wind, a second voice, another language) has not been measured.
 
 ## Phone version
 

@@ -9,22 +9,28 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (31), the UI walk-through in Edge (32 checks), the phone page walk-through (11 checks)
+- [x] Tests (44), the UI walk-through in Edge (36 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
 - [x] Public: repo, release with four downloads, phone page, profile, portfolio (see Ship)
-- [ ] Juwen's own a6400 clips, with speech, through the whole pipeline (needs his clips)
-- [ ] Real S-Log2 / S-Log3 / HLG footage
-- [ ] Learn from a YouTube link (YouTube is blocked on the network used; works on a reachable link)
-- [ ] Someone opens the app on a Mac and the phone app on a real phone
-- [ ] Graded per-cut playback; richer Remotion / HyperFrames title designs
+- [x] Real S-Log3 and HLG footage from an a6400, and a real S-Log2 clip from an a7S II (round 4)
+- [x] Real speech through the whole pipeline, with the quick and the careful setting (round 4)
+- [x] Learn a style from a video link (a Creative Commons film on the Internet Archive; round 4)
+- [x] The Windows and Mac downloads, the phone page on iPhone and the Android app, used by automation on GitHub's machines, a simulator and an emulator (round 4)
+- [x] Per-cut playback with the look, and a frame scrub with Start here / End here (round 4)
+- [x] How carefully speech is heard can be chosen in the app (round 4)
+- [x] Dependabot pull request #4 merged together with 0.3.1
+- [ ] Juwen's own a6400 clips, with his own speech, through the whole pipeline (needs his card: no a6400 clip of his is on this computer)
+- [ ] Learn from a YouTube link (YouTube asked GitHub's machines to sign in on every field run; it is blocked on the office network)
+- [ ] A person holding a Mac, an iPhone or an Android phone (only automation has used them)
+- [ ] Richer Remotion / HyperFrames title designs (not started)
 
 ## Assumptions
 
 - Assumed: product name Sunting (Indonesian for "edit"), repo juw12/sunting. Default style is called "Founder POV": the builder's own reading of the fast founder-diary vlog format. No creator's name is used on any public surface.
 - Assumed: local-first and free, no API keys. "AI" = Whisper transcript + OpenCV picture scoring + a rule-based planner. The project and cut list are plain JSON so an agent can edit them.
-- Assumed: "a6400 raws" means the camera's clips (XAVC S MP4 plus the C0001M01.XML sidecar). The sidecar's gamma picks the input transform: Rec.709 as is; S-Log2, S-Log3 and HLG approximate; a .cube LUT can be set per project.
+- Assumed: "a6400 raws" means the camera's clips (XAVC S MP4 plus the C0001M01.XML sidecar). The sidecar's gamma picks the input transform: Rec.709 as is; S-Log2, S-Log3 and HLG with Sony's and the BT.2100 published formulas since 0.3.0 (an approximate curve before that); a .cube LUT can be set per project.
 - Assumed: the built-in title engine is ffmpeg subtitles (always works); Remotion and HyperFrames are optional overlay engines installed on demand into E:\Sunting\engines.
 - Assumed: theme handoff-lamp (near-black ground does not tint how a grade is judged; amber matches the default title accent).
 - Assumed: Whisper models from the ModelScope copy and npm packages from registry.npmmirror.com when the default hosts are blocked.
@@ -34,7 +40,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed: a title may run across following cuts but stops where the next title or card starts.
 - Assumed: a reference video downloaded for learning is deleted after measuring; only numbers are kept.
 - Assumed: no sample project is left in E:\Sunting\projects; "Try with sample clips" on the start page makes one in under a minute.
-- Assumed: the Windows and Mac downloads are zips of the source with a launcher (`Sunting.bat`, `Sunting.command`); they need Python installed. A one-file installer is not built. The Mac zip is published but has not been run on a Mac.
+- Assumed: the Windows and Mac downloads are zips of the source with a launcher (`Sunting.bat`, `Sunting.command`); they need Python installed. A one-file installer is not built. Since round 4 the Mac zip is unzipped and used on GitHub's Mac machines by the field workflow; no person has run it on a Mac.
 - Assumed (round 3, replaces the round 2 line that said no phone version): the phone version is a review page, not an editor. It opens a small review file made on the board, marks cuts, and sends a notes file back. No server, no footage on the phone.
 - Assumed: the real-footage test used public Sony a6100 4K sample files from archive.org (same sensor and file format as the a6400). They have no stated licence, so they stay on the test computer: no frame of them is in the repo, the phone page or any screenshot.
 - Assumed: "Learn a style" keeps three small frames of the reference next to the numbers, so the match can be looked at. The video itself is still deleted.
@@ -49,8 +55,19 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed: on a Mac, titles need Homebrew `ffmpeg-full` (the plain `ffmpeg` formula has no libass). `doctor` says so when titles cannot be drawn.
 - Assumed: the phone page button reads "Keep" where the desktop board reads "Good"; both write the same mark.
 - Assumed: the sample review file on the phone page ships with no marks, so a first-time visitor starts from a clean list.
-- Assumed: the Dependabot pull request that bumps nine GitHub Actions (#4) stays open. Its tests pass on both systems, but pull-request checks do not run the release or phone-page workflows, so it should be merged together with the next release.
+- Assumed: the Dependabot pull request that bumps nine GitHub Actions (#4) was merged right before the 0.3.1 tag (`0d38b05`), so the release, test and phone-page workflows all ran with the new action versions on that tag. All three were green.
 - Assumed: the portfolio card and the landing page show the Review Board of the made-up sample project, not real footage.
+- Assumed (round 4): an S-Log2 clip is in S-Gamut and an S-Log3 clip in S-Gamut3.Cine unless the metadata names another gamut. The highlight shoulder starts at 0.5.
+- Assumed: of the picture-profile labels in the camera's timed data track, only the one seen on a real file is mapped (S-Log2). Other labels are left alone until a real clip shows them.
+- Assumed: the iOS Simulator, Safari's engine (WebKit), an Android 14 emulator and GitHub's Mac machines stand in for physical devices. They are the real operating systems; nobody held the device.
+- Assumed: the learn-from-a-link check uses a Creative Commons film on the Internet Archive, and the speech check a public-domain NASA talk from Wikimedia Commons. The YouTube step may fail without failing the run; it is reported as not verified.
+- Assumed: the a6400 S-Log3 and HLG clips and the a7S II S-Log2 clip are sample files other owners shared publicly. They were used for the measurement only. I looked at the before and after frames once, then deleted the frames, the local copies and the workflow artifacts that held them. Only the measured numbers are kept.
+- Assumed: in the iPhone test the share sheet is replaced by a stand-in that records the file handed to it, because a test cannot press the system sheet.
+- Assumed: a style tag refused by the screenshot tool's own page rules is counted apart from the app's console errors.
+- Assumed: "with look" playback keeps at most 40 small files per project; the oldest are removed.
+- Assumed: the speech settings are labelled quick, careful and most careful with no speed figures, because none were measured.
+- Assumed: the frame scrub shows the plain clip, without the look and without sound. The "with look" player is the one that shows the grade.
+- Assumed: the landing page was not republished for 0.3.1. Its content file changed in a list the page does not show, so the built page is the same as the live one.
 
 ## Rubric
 
@@ -67,8 +84,12 @@ Judge: council.py, three different models, median per criterion. The council rea
 | v2 after round 2 | all pass | 7 | 7 | 8 | 7 | 7 | 7.20 | council, 3 judges, `hone/evidence-v2.md` + 3 images |
 | v3 after round 3, run 1 | all pass | 5.5 | 6.5 | 7.5 | 6.5 | 7 | 6.53 | council, 2 of 3 judges answered, `hone/evidence-v3.md` + 3 images |
 | v3 after round 3, run 2 | all pass | 6 | 6.5 | 8 | 6 | 7 | 6.65 | council, 2 of 3 judges answered, same sheet |
+| v4 after round 4, run 1 | all pass | 7 | 7 | 7 | 7 | 6 | 6.85 | council, 2 of 3 judges answered, `hone/evidence-v4.md` before the 0.3.1 additions |
+| v4 after round 4, final (0.3.1) | all pass | 7 | 7 | 9 | 7 | 7 | 7.40 | council, 3 judges, `hone/evidence-v4.md` + the board screenshot |
 
 v3 scores lower than v2 on the absolute scale (6.59 mean of two runs against 7.20). Head to head (`council.py pair`, v2 sheet against v3 sheet, text only) 3 of 3 judges picked v3. The v3 sheet is the first one that reports a real-footage run, and it says what that run did not cover (no speech, nobody counted fixes) and that the style match scored 37/100 on the sample; the judges marked C1, C2 and C4 down for that. No feature was removed and every gate passes. v3 is kept on the head-to-head vote. The number to quote is 6.59, not 7.20.
+
+v4 is kept: 7.40 on the final run, and head to head against v3 all 3 judges picked v4 (the earlier pair run, before the 0.3.1 additions, was 2 for v4 and 1 tie). The number to quote is 7.40. It is under the 9.0 the rubric asks for, so the run does not end as "done". What the judges still want: Juwen's own a6400 footage with the fixes counted (C1), a real user following only the README (C5), a style match judged by eye and on more than five numbers (C2), the look and the sound while scrubbing (C3).
 
 ## Rounds
 
@@ -102,41 +123,61 @@ v3 scores lower than v2 on the absolute scale (6.59 mean of two runs against 7.2
 - Not done this round: Juwen's own a6400 clips, real S-Log footage, a YouTube link, graded per-cut playback, richer title designs.
 - Kept: v3, on the head-to-head vote (see Scores).
 
+### Round 4 - everything round 3 called untested, run by automation
+
+- A second workflow, `.github/workflows/field.yml` with `scripts/field.py`, runs what unit tests cannot show on GitHub's Windows, Mac and Linux machines: the download unzipped and used like a user would, the phone page in Safari's engine and the iOS Simulator, the Android app from the release page in an emulator, real camera files, real speech, a style learned from a link.
+- Last full run, on 0.3.1 (48253089028), nine jobs green: Windows download 36 of 36, Mac download 36 of 36 in Chromium and 36 of 36 in Safari's engine, iPhone 11 of 11, Android 10 of 10, a6400 S-Log3 19 of 19, a6400 HLG 15 of 15, speech 9 of 9 with the quick setting (153 words) and 9 of 9 with the careful one (154 words), learn from a link 4 of 4 and the cut count 1 of 1. The Android job of that run first tested the 0.3.0 APK (0.3.1 was released minutes later); it was run again and the 0.3.1 APK passed 10 of 10 with the checksum from the release page and the version read back as 0.3.1.
+- S-Log2 on the build computer: one 4K 24p clip from an a7S II, 11 of 11 after the fix below.
+- Five faults that only real machines and real recordings showed, all fixed with tests:
+  1. A talk cut could start in the middle of a sentence. A long sentence is now split at its last comma or breath, and the end of a sentence is never used without its beginning.
+  2. A soft cut in a reference video was counted once per changing frame (456 cuts in ten minutes). Now 138, against 123 from ffmpeg's own scene detector.
+  3. A web address in speech was split across caption lines. It is now one word.
+  4. On iPhone, Save notes goes to the share sheet, which the phone test did not expect.
+  5. An S-Log2 clip from an older Sony body was treated as a normal clip and stayed flat, because that body leaves the picture profile out of the XML. It is now also read from the camera's timed data track (tonal spread 119 -> 215 of 255, nothing clipped or crushed).
+- Colour: the S-Log2, S-Log3 and HLG transforms were rewritten from an approximate curve to Sony's and the BT.2100 published formulas with the camera's own gamut. The maths is tested against the published grey and white levels, and ffmpeg's output against the maths.
+- Review Board: a cut plays with its look (cropped and graded as the export shows it); a slider stops on any single frame from one second before the cut to one second after it, with one-frame steps and Start here / End here.
+- Footage: how carefully speech is heard is chosen in the app (quick, careful, most careful, rough, off) and remembered by the project.
+- Measured after the run: the quick and the careful transcript of the 60 s talk differ by one word. On that clear recording the careful setting was not better; harder sound was not tried.
+- Checked: 44 unit tests locally and in CI on Windows and macOS; UI walk-through 36 of 36 in Edge; phone walk-through 11 of 11; the board screenshot `tests/ui/flow-3-board.png` looked at; security audit clean.
+- Still wrong or missing after this round: YouTube refused GitHub's machines in every field run (sign-in wall); Juwen's own a6400 clips have not been through it; no person has held the devices; the style match is five numbers (38 of 100 on the sample) and nobody judged it by eye; the scrub shows the plain clip without sound; the title designs are unchanged.
+- Kept: v4 (see Scores).
+
 ## Security
 
-`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 2026-12-09.
+`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 68 files, 2026-12-09, run again on 0.3.1. `secure.py settings`: ok.
 
 ## Ship
 
 Done on 2026-12-09, each line checked after the push:
 
-- Repo: https://github.com/juw12/sunting is public. History was squashed before going public (`a7e40c6` Sunting 0.2.0, `56f9122` Mac ffmpeg-full and Capacitor 9, `71ab1f1` Dependabot config). The old private history is kept only in a local backup.
-- Tests in CI: 31 tests pass on windows-latest and macos-latest (release run 48213553434).
-- Release v0.2.0 holds `Sunting-Windows.zip`, `Sunting-macOS.zip`, `Sunting-android.apk` and `SHA256SUMS.txt`.
-- Phone page: https://juw12.github.io/sunting/ answers 200, installs to the home screen, opens the sample file.
-- Four-versions gate (`platforms.py`): pass. All four are published and named in the README; none was run on a second machine.
+- Repo: https://github.com/juw12/sunting is public. History was squashed before going public (`a7e40c6` Sunting 0.2.0). Later commits: `13f369c` 0.3.0, `62e70e8` (tag v0.3.0), `0d38b05` Dependabot actions bump (#4), `65d5827` (tag v0.3.1). The old private history is kept only in a local backup.
+- Tests in CI: 44 tests pass on windows-latest and macos-latest (run 48253073052).
+- Release v0.3.1 (run 48253082203) holds `Sunting-Windows.zip`, `Sunting-macOS.zip`, `Sunting-android.apk` and `SHA256SUMS.txt`. v0.2.0 and v0.3.0 are still on the release page.
+- Field checks: run 48253089028 on 0.3.1, all nine jobs green; the Android job run again against the 0.3.1 APK, 10 of 10. The earlier run on 0.3.0 was 48248864713.
+- Phone page: https://juw12.github.io/sunting/ answers 200, installs to the home screen, opens the sample file (page run 48253072714).
+- Four-versions gate (`platforms.py`): pass on v0.3.1. All four are published and named in the README. The gate's own run ledger has no entry for them (it only starts `.exe` files, and the download is a launcher script); the field workflow is what shows each one was run.
 - Repo settings (`secure.py settings`): secret scanning, push protection, private vulnerability reporting and the main-branch rule (no force-push, no delete) are on. Dependabot alerts: 0 open.
-- Profile README (juw12/juw12): Sunting listed under "Creator tools, media and research" (commit `a38d255`). The profile's own Featured check fails for a reason that has nothing to do with Sunting (it wants Talos swapped in for Twin).
-- Portfolio: card art `91badc2` (juw12/portfolio), catalogue entry `9ddfbde` (juw12/projects), one sync-cards run (48215769196) succeeded; the card is on https://juwenlie.pages.dev/. That run opens a Substack draft issue as it always does.
-- Landing page: https://juw12.github.io/p/sunting/ is live (commit `df79a18` in juw12/juw12.github.io), design and page gates pass.
-- Local copy for daily use: `E:\Projects\sunting`, started from the desktop shortcut.
+- Profile README (juw12/juw12): Sunting listed under "Creator tools, media and research" (commit `a38d255`; the line now says 44 tests and names the field checks, commit `074a0e7`). The profile's own Featured check fails for a reason that has nothing to do with Sunting (it wants Talos swapped in for Twin).
+- Portfolio: card art `91badc2` (juw12/portfolio), catalogue entry `9ddfbde` (juw12/projects), one sync-cards run (48215769196) succeeded; the card is on https://juwenlie.pages.dev/. That run opens a Substack draft issue as it always does. The catalogue text now says 44 tests (`d2a860c`); the card picks it up on the next scheduled sync, which I did not start by hand.
+- Landing page: https://juw12.github.io/p/sunting/ is live (commit `df79a18` in juw12/juw12.github.io), design and page gates pass. Not republished for 0.3.1 (the built page did not change).
+- Local copy for daily use: `E:\Projects\sunting` on 0.3.1, `doctor` all ok, started from the desktop shortcut.
 
 Not done: no Product Hunt or other launch post, no demo video.
 
 ## Stop
 
-Stopped: all done that can be done without Juwen's own footage, a Mac and a phone. The queue is not empty; see Handoff.
+Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 7.40, under the rubric's 9.0, and the queue is not empty; see Handoff.
 
 ## Handoff
 
 Open items, in the order I would do them:
 
-1. Run Juwen's own a6400 clips with speech through the whole pipeline. The real files used so far were Sony a6100 4K samples with no speech, so the Whisper path has only been checked on made-up clips.
-2. Real S-Log2, S-Log3 and HLG footage. The colour transforms are approximations and have not met real log footage.
-3. Learn a style from a YouTube link. YouTube is blocked on the network this was built on; the same code works on a link that is reachable.
-4. Open the app on a real Mac, install the APK on a real Android phone and add the phone page to an iPhone home screen. CI ran the Mac tests (and found the missing libass), but nobody has used the app there.
-5. Graded per-cut playback on the board, and richer Remotion and HyperFrames title designs.
-6. Merge Dependabot pull request #4 together with the next release.
-7. The cut planner is a set of rules, not a language model. A model-backed planner is a possible next step, not a promise.
+1. Run Juwen's own a6400 clips, with his own speech, through the whole pipeline and count how many cuts he has to fix on the board. No a6400 clip of his is on this computer. This is the judges' top fix for C1.
+2. Learn a style from a YouTube link on a home connection. YouTube asked GitHub's machines to sign in on every field run and is blocked at the office. A downloaded file and other video links work.
+3. A person opens the app on a Mac, installs the APK on a phone, adds the phone page to an iPhone home screen. Automation has done each of these; nobody has held the device.
+4. Someone who has not seen the app installs it from the README alone (the judges' top fix for C5).
+5. Style match judged by eye, and on more than five numbers.
+6. The look and the sound while scrubbing; richer Remotion and HyperFrames title designs.
+7. The cut planner is a set of rules, not a language model. A model-backed planner is a possible later step, not a promise.
 
-Things to know: the absolute council score went down from 7.20 (v2) to 6.59 (v3) because the v3 evidence sheet is more candid, while all three judges picked v3 head to head. The judges read evidence sheets and screenshots, not the running app. The Android signing key is kept outside the repo on Juwen's own disk; losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
+Things to know: the judges read evidence sheets and screenshots, not the running app. S-Log2 was checked on one a7S II clip, not on an a6400. The careful speech settings work but were not better on the one clear recording tried. The Windows and Mac downloads need Python installed. The Android signing key is kept outside the repo on Juwen's own disk (`E:\Sunting\keys`); losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
