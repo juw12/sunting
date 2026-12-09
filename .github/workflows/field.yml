@@ -120,8 +120,12 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           sleep 30
-          for attempt in 1 2 3 4 5 6; do
-            xcrun simctl openurl "$device" https://juw12.github.io/sunting/ && break
+          opened=no
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if xcrun simctl openurl "$device" https://juw12.github.io/sunting/; then
+              opened=yes
+              break
+            fi
             sleep 30
           done
           sleep 40
@@ -129,6 +133,8 @@ jobs:
           sleep 20
           xcrun simctl io "$device" screenshot field-out/ios-safari-2.png
           xcrun simctl shutdown "$device"
+          echo "Safari opened the page: $opened"
+          test "$opened" = yes
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

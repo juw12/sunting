@@ -69,6 +69,8 @@ On a day card that ends in a number (DAY 12) the number rolls up from the one be
 
 ![The three title designs and the word caption, drawn by each engine](tests/ui/titles-sheet.png)
 
+The sheet is made by the field check: one row for each engine, one column for each design, settled frames.
+
 Both optional engines render a transparent overlay that ffmpeg lays over the cut. They install into `E:\Sunting\engines` on first use. An engine installed by an older version draws the new designs on its next render.
 
 ## Behind an office proxy
@@ -100,28 +102,34 @@ Besides the synthetic test clips, 0.2.0 was run on eight real Sony 4K clips stra
 
 Two faults showed up only on the real clips and are fixed: with few clips the montage sliced one clip into back-to-back 0.7 s pieces (37 cuts, now 25 longer ones), and film grain pushed the final to 74 Mbit/s (278 MB for 30 s, now capped at 20 Mbit/s for 1080x1920: 76 MB).
 
-### Field checks (0.3.0 and 0.3.1)
+### Field checks (0.3.0 to 0.5.0)
 
-Things the synthetic tests cannot show are run by a separate workflow, [`field.yml`](.github/workflows/field.yml), on GitHub's machines with `scripts/field.py`. Results of the run on 0.3.1 (9 Dec 2026, run 48253089028):
+Things the synthetic tests cannot show are run by a separate workflow, [`field.yml`](.github/workflows/field.yml), on GitHub's machines with `scripts/field.py`. Results of the run on 0.5.0 (9 Dec 2026, run 48286221505):
 
 | Check | Result |
 | --- | --- |
-| a6400 S-Log3 (two 4K 25p clips, `ILCE-6400`, PP with S-Log3 and S-Gamut3.Cine) | 19 of 19. Camera and picture profile read from inside the MP4. After the transform the tonal spread went from 104 to 204 and from 124 to 224 (of 255), saturation from 0.05 to 0.17 and from 0.10 to 0.31, under 0.6 % of pixels clipped, none crushed. |
-| S-Log2 (one 4K 24p clip from an a7S II, `ILCE-7SM2`; run on the build computer, not on GitHub) | 11 of 11. Camera read from the XML inside the MP4, picture profile from the camera's timed data track. Tonal spread from 119 to 215, saturation from 0.05 to 0.13, nothing clipped or crushed. |
-| a6400 HLG (two 4K 25p clips, BT.2020) | 15 of 15. Under 0.8 % clipped, at most 2.2 % crushed, middle grey at 53 to 59. |
-| Real speech (60 s of a public-domain NASA talk) | 9 of 9 with the quick setting (153 words heard) and 9 of 9 with the careful one (154 words). Every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture. The two transcripts differ by one word, so on this clear recording the careful setting was not better. |
+| a6400 S-Log3 (two 4K 25p clips, `ILCE-6400`, PP with S-Log3 and S-Gamut3.Cine) | 21 of 21. Camera and picture profile read from inside the MP4. After the transform the tonal spread went from 104 to 204 and from 124 to 224 (of 255), saturation from 0.05 to 0.17 and from 0.10 to 0.31, under 0.6 % of pixels clipped, none crushed. |
+| Style match round trip on those S-Log3 clips (a known look put on, learned back from the video alone, matched) | Colour difference to the known look (Delta E, about 2 is just visible): warm and faded 4.65 with no look, 3.26 after matching; cool and hard 10.76 with no look, 4.67 after matching. Over three runs of the same code the second figure was 4.2 to 4.7. |
+| S-Log2 (one 4K 24p clip from an a7S II, `ILCE-7SM2`; run on the build computer on 0.3.1, not on GitHub) | 11 of 11. Camera read from the XML inside the MP4, picture profile from the camera's timed data track. Tonal spread from 119 to 215, saturation from 0.05 to 0.13, nothing clipped or crushed. |
+| a6400 HLG (two 4K 25p clips, BT.2020) | 17 of 17. Under 0.8 % clipped, at most 2.2 % crushed, middle grey at 53 to 59. Round trip: warm and faded 4.62 to 2.57, cool and hard 10.79 to 2.56 (2.6 to 2.9 over three runs). |
+| Real speech (60 s of a public-domain NASA talk) | 10 of 10 with the quick setting (153 words heard) and 10 of 10 with the careful one (154 words). Every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture, and every caption knows when each of its words is said (34 of 34 and 34 of 35 phrases use the heard times; the other one is spread by the length of its words). The two transcripts differ by one word, so on this clear recording the careful setting was not better. |
 | Learn a style from a link (a Creative Commons film on the Internet Archive) | 4 of 4, and the measured cut count agrees with ffmpeg's own scene detector (138 against 123 over 10 minutes). |
-| Windows and Mac downloads (unzipped and used on GitHub's Windows and Mac machines; on the Mac in Chromium and in Safari's engine) | 36 of 36 in all three. |
+| Title designs (every design in every engine on a GitHub Windows machine, 5 s at 540x960 each) | 46 of 46. All three engines install and draw all 125 frames of every design. Plate: 10 to 11 % of the title band is the accent colour (under 0.5 % in the other designs). Typed: a quarter of the letters' area after two letters. Rolling number: Remotion and HyperFrames differ from the same title without a roll before it turns and not after; the built-in engine has no roll, as the app says. Word caption: the accent colour moves 194 to 233 px to the right from the first word to the last. |
+| Windows and Mac downloads (unzipped and used on GitHub's Windows and Mac machines; on the Mac in Chromium and in Safari's engine) | 42 of 42 in all three. The scrub sound is reported as played at the frame asked for in every browser. |
 | iPhone (Safari's engine with an iPhone 14 profile, and Safari in the iOS Simulator) | 11 of 11; the live page opens in Safari on a simulated iPhone 17 Pro. |
-| Android (the released 0.3.1 APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, reports version 0.3.1, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
+| Android (the released 0.4.0 APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, reports version 0.4.0, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
 
 The a6400 and a7S II clips are sample files other owners shared publicly. They were used for the measurement and not kept; I looked at the before and after frames once and deleted them.
 
 These checks found five faults. Four were fixed in 0.3.0: a talk cut could start in the middle of a sentence; a soft cut in a reference video was counted as several cuts; a web address in speech was split across caption lines; and on iPhone **Save notes** goes to the share sheet, which the phone test did not expect. The fifth was fixed in 0.3.1: an S-Log2 clip from an older Sony body was not recognised as log and stayed flat.
 
+The round trip added in 0.4.0 found a sixth: the style match of 0.3.1 could leave the picture further from the look than no look at all (10.66 against 5.94 on real 4K clips), because film grain was read as colour and five numbers left exposure and split toning unmatched. Fixed in 0.4.0; the same clips now come back at 2.15 and 2.07.
+
 Still not verified:
 
 - Learning a style from a **YouTube** link. YouTube asked GitHub's machines to sign in (three different player clients tried), and the office network this was built on blocks YouTube. It should work on a home connection; that has not been seen. A downloaded file always works.
+- The scrub sound and the title designs as a person hears and sees them. A test can read that a piece of sound played at a frame and can measure a plate, typed letters, a rolling number and a moving accent word; it cannot say whether the sound helps to place a cut or whether the titles look good in a real video. I looked at one sheet of settled frames and one of moving frames.
+- The style match on a real reference. The round trip is the best case (the same clips, a look made with these sliders, two frames per look) and its result moves by up to half a Delta E from run to run. Nobody has compared a matched video with its reference side by side.
 - A physical iPhone, Android phone or Mac in someone's hands. The simulator, emulator and GitHub Mac are the real operating systems, but nobody has held the device.
 - Whisper's `base` model mishears some words (it heard "science.nasa.gov" as "science.nacid.gov" in one run). Since 0.3.1 the app lets you choose a more careful setting (`small` or `medium`, also `--whisper` on the command line); they are slower. The field run used `small` on the same talk and it heard one word more than `base`, so whether it hears better on harder sound (wind, a second voice, another language) has not been measured.
 
@@ -141,7 +149,7 @@ The phone page does not hold footage, play video, trim, grade or render, and it 
 | Version | How to get it | State |
 | --- | --- | --- |
 | Windows | `Sunting-Windows.zip` from the [latest release](https://github.com/juw12/sunting/releases/latest), open `Sunting.bat` | The full editor. Built and tested here (Windows 11, Python 3.13, ffmpeg 8.0, Edge); tests also run on GitHub's Windows machines. Needs Python 3.10 or newer. |
-| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (41 checks each). Those machines are Apple-silicon Macs with Python 3.12. The first version (0.1.0) was also run once on an Intel MacBook Pro with Python 3.14: there `pip install` could not install the speech part, because onnxruntime had no build for that pair. The fix made on that Mac is not in this repo yet, so on such a Mac expect speech recognition not to install. Not yet used by a person on their own Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
+| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (42 checks each). Those machines are Apple-silicon Macs with Python 3.12. The first version (0.1.0) was also run once on an Intel MacBook Pro with Python 3.14: there `pip install` could not install the speech part, because onnxruntime had no build for that pair. The fix made on that Mac is not in this repo yet, so on such a Mac expect speech recognition not to install. Not yet used by a person on their own Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
 | iPhone | Open <https://juw12.github.io/sunting/> in Safari, Share, **Add to Home Screen** | The phone review page as a home-screen app. Checked in Safari's engine with an iPhone profile and opened in Safari in the iOS Simulator; not yet on a physical iPhone. |
 | Android | `Sunting-android.apk` from the latest release (Android 8 or newer): open the file and allow installing it. Or open the page in Chrome, menu, **Install app** | The same review page wrapped as an app. Built and signed in CI. The released APK is installed and used in an Android 14 emulator (10 checks); not on Google Play and not yet on a physical phone. |
 

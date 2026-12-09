@@ -9,7 +9,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (44), the UI walk-through in Edge (36 checks), the phone page walk-through (11 checks)
+- [x] Tests (53), the UI walk-through (42 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
@@ -24,7 +24,9 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [ ] Juwen's own a6400 clips, with his own speech, through the whole pipeline (needs his card: no a6400 clip of his is on this computer)
 - [ ] Learn from a YouTube link (YouTube asked GitHub's machines to sign in on every field run; it is blocked on the office network)
 - [ ] A person holding a Mac, an iPhone or an Android phone (only automation has used them)
-- [ ] Richer Remotion / HyperFrames title designs (not started)
+- [x] The look and the sound while scrubbing a cut (round 5, 0.4.0)
+- [x] Style match on nine numbers, shown by eye under the reference, and checked by a round trip with a known look (round 5, 0.4.0)
+- [x] Richer title designs: Rise, Plate, Typed, a rolling day number and captions that follow the voice, in all three title engines (round 5, 0.5.0)
 
 ## Assumptions
 
@@ -68,6 +70,16 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed: the speech settings are labelled quick, careful and most careful with no speed figures, because none were measured.
 - Assumed: the frame scrub shows the plain clip, without the look and without sound. The "with look" player is the one that shows the grade.
 - Assumed: the landing page was not republished for 0.3.1. Its content file changed in a list the page does not show, so the built page is the same as the live one.
+- Assumed: the scrub "with look" is one small graded file per cut at the clip's own frame rate, without cutaways, so one step of the slider is one frame of it.
+- Assumed: the sound heard at a scrub stop is about 90 ms long. Shorter was hard to place as a word, longer blurred which frame it belongs to. Nobody listened to it; the test reads that the piece played and at which frame.
+- Assumed: from round 5 on, the heavy checks run on GitHub's machines and not on the build computer, which was at 100 % CPU with other jobs. The full unit tests and the walk-through were not run locally on 0.4.0 or 0.5.0.
+- Assumed: the vignette is matched from one number, the corners against the middle. Film grain is left off and frames are averaged while colour is measured.
+- Assumed: the two "known looks" of the round trip (warm and faded, cool and hard) were chosen by me. They are made with Sunting's own sliders, so the round trip is the best case.
+- Assumed: the Intel Mac with Python 3.14 that could not install the speech part is left to the Mac-only branch; the public repo says so in the README.
+- Assumed: the three title designs (Rise, Plate, Typed) and the word caption are my own designs for the fast founder-diary format, not copies of anyone's titles. Founder POV now defaults to Plate with the word being said; Night city to Typed. Styles saved before 0.5.0 keep Rise and the whole phrase.
+- Assumed: the day number rolls only on a card that ends in a number, and only in Remotion and HyperFrames. The built-in engine draws a plainer version of each design.
+- Assumed: a caption reworded on the board has lost the times of its words, so they are spread over the caption by the length of each word.
+- Assumed: the title field check uses a plain grey background and the words DAY 12, so its pictures are synthetic and can be kept in the repo.
 
 ## Rubric
 
@@ -86,10 +98,15 @@ Judge: council.py, three different models, median per criterion. The council rea
 | v3 after round 3, run 2 | all pass | 6 | 6.5 | 8 | 6 | 7 | 6.65 | council, 2 of 3 judges answered, same sheet |
 | v4 after round 4, run 1 | all pass | 7 | 7 | 7 | 7 | 6 | 6.85 | council, 2 of 3 judges answered, `hone/evidence-v4.md` before the 0.3.1 additions |
 | v4 after round 4, final (0.3.1) | all pass | 7 | 7 | 9 | 7 | 7 | 7.40 | council, 3 judges, `hone/evidence-v4.md` + the board screenshot |
+| v5 after round 5, run 1 | all pass | 5 | 7 | 8.5 | 7 | 6.5 | 6.73 | council, 3 judges, `hone/evidence-v5.md` + the board screenshot + the titles sheet |
+| v5 after round 5, run 2 | all pass | 5 | 7 | 9 | 7 | 7 | 6.90 | council, 3 judges, same sheet |
+| v5 after round 5, run 3 | all pass | 6.5 | 6.5 | 8.5 | 7 | 6.5 | 7.00 | council, 3 judges, the sheet with the section "Still true from earlier rounds" added |
 
 v3 scores lower than v2 on the absolute scale (6.59 mean of two runs against 7.20). Head to head (`council.py pair`, v2 sheet against v3 sheet, text only) 3 of 3 judges picked v3. The v3 sheet is the first one that reports a real-footage run, and it says what that run did not cover (no speech, nobody counted fixes) and that the style match scored 37/100 on the sample; the judges marked C1, C2 and C4 down for that. No feature was removed and every gate passes. v3 is kept on the head-to-head vote. The number to quote is 6.59, not 7.20.
 
 v4 is kept: 7.40 on the final run, and head to head against v3 all 3 judges picked v4 (the earlier pair run, before the 0.3.1 additions, was 2 for v4 and 1 tie). The number to quote is 7.40. It is under the 9.0 the rubric asks for, so the run does not end as "done". What the judges still want: Juwen's own a6400 footage with the fixes counted (C1), a real user following only the README (C5), a style match judged by eye and on more than five numbers (C2), the look and the sound while scrubbing (C3).
+
+v5 scores lower than v4 on the absolute scale: 6.73, 6.90 and 7.00 on three runs, mean 6.88, against 7.40. Head to head (`council.py pair`, v4 sheet against v5 sheet) every judge picked v5: 3 of 3 in both orders on the first pair run, 3 of 3 on the second. The first two runs marked C1 down to 5 because the v5 sheet listed only what changed and repeats that nobody has counted fixes on real footage; after a section was added that restates what earlier rounds showed and this round's field run repeated, run 3 gave C1 6.5. No feature was removed, every gate passes, and round 5 added scrubbing with the look and the sound, a nine-number style match with a round-trip check, and three title designs in three engines. v5 is kept on the head-to-head votes. The number to quote is 6.88, not 7.40. It is under the 9.0 the rubric asks for, so the run does not end as "done". The judges' top fixes in all three runs need a person: Juwen's own a6400 footage with the fixes counted (C1), a style match on a real reference judged by eye (C2), a designer comparing the title designs with a hand-made piece (C4), a real user following only the README (C5).
 
 ## Rounds
 
@@ -142,9 +159,20 @@ v4 is kept: 7.40 on the final run, and head to head against v3 all 3 judges pick
 - Still wrong or missing after this round: YouTube refused GitHub's machines in every field run (sign-in wall); Juwen's own a6400 clips have not been through it; no person has held the devices; the style match is five numbers (38 of 100 on the sample) and nobody judged it by eye; the scrub shows the plain clip without sound; the title designs are unchanged.
 - Kept: v4 (see Scores).
 
+### Round 5 - what round 4 left open in the app itself (0.4.0 and 0.5.0)
+
+- Review Board: the frame slider shows each frame with its look and plays about a tenth of a second of the sound where it stops (0.4.0). Two faults found by the walk-through and fixed: the page was never told which clips have sound, so the scrub sound did not play at all in the first build; the walk-through's own Undo check read the cut too early.
+- Style match on nine numbers, the user's own graded frames shown under the reference, and a round trip that checks the match against a known look (0.4.0). The round trip found a real fault in 0.3.1: matching left the picture further from the look than no look at all (10.66 against 5.94 on real 4K clips), because film grain was read as colour and five numbers left exposure and split toning unmatched.
+- Round trip after the fix (Delta E to the known look, no look -> after matching): real a6100 4K on the build computer 5.94 -> 2.15 and 9.92 -> 2.07; a6400 S-Log3 on GitHub 4.65 -> 3.26 to 3.29 and 10.76 -> 4.23 to 4.67; a6400 HLG 4.62 -> 2.56 to 2.57 and 10.79 -> 2.56 to 2.85 (three runs each).
+- Titles (0.5.0): three designs (Rise, Plate, Typed), two caption designs (whole phrase, word being said), a day number that rolls on cards. Remotion composition and HyperFrames page rewritten; the built-in engine draws a plainer version of each. Word times from Whisper are kept with the cut list.
+- The field workflow got a tenth job, `titles`: both optional engines are installed on a GitHub Windows machine, every design is rendered in every engine and the frames are measured. 46 of 46 on the first run (48285154314) and again in the full run. It can also run one job alone now.
+- Full field run on the 0.5.0 code (48286221505): S-Log3 21 of 21, HLG 17 of 17, speech 10 of 10 with the quick and the careful setting, learn from a link 4 of 4, titles 46 of 46, Windows and Mac downloads 42 of 42, iPhone 11 of 11, Android 10 of 10 (the 0.4.0 APK; the 0.5.0 one after the release, see Ship).
+- Checked: 53 unit tests in CI on Windows and macOS; the title sheets `tests/ui/titles-sheet.png` and `tests/ui/titles-moving.png` looked at once each; security audit clean. The full tests and the walk-through were not run on the build computer this round (it was at 100 % CPU); the 8 new tests that need no footage were.
+- Still wrong or missing after this round: Juwen's own a6400 clips; YouTube; no person on the devices; the round trip is the best case and nobody compared a matched video with its reference by eye; nobody heard the scrub sound; the title designs are simple moves judged by me from two sheets, not by a designer and not next to a hand-made piece.
+
 ## Security
 
-`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 68 files, 2026-12-09, run again on 0.3.1. `secure.py settings`: ok.
+`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 68 files, 2026-12-09, run again on 0.3.1, on 0.4.0 and on the 0.5.0 tree. `secure.py settings`: ok.
 
 ## Ship
 
@@ -162,11 +190,17 @@ Done on 2026-12-09, each line checked after the push:
 - Landing page: https://juw12.github.io/p/sunting/ is live (commit `df79a18` in juw12/juw12.github.io), design and page gates pass. Not republished for 0.3.1 (the built page did not change).
 - Local copy for daily use: `E:\Projects\sunting` on 0.3.1, `doctor` all ok, started from the desktop shortcut.
 
+After 0.3.1, on 2026-12-09:
+
+- 0.4.0: pull request #5 (branch `round-5`), squashed to `b90fa54`, tag v0.4.0. Tests on both systems: run 48279153984. Phone page: run 48279154110. Release with the Windows and Mac downloads, the APK and `SHA256SUMS.txt`: run 48280180333. Field checks on main: run 48281178815, all nine jobs green, the Android job on the released 0.4.0 APK.
+- 0.5.0: pull request #6 (branch `titles`). Title designs alone: field run 48285154314, 46 of 46. Every field job on the branch: run 48286221505. The Android job in that run used the released 0.4.0 APK, because 0.5.0 was not released yet.
+- In run 48286221505 the iOS Simulator refused to open the page five times and opened it on the sixth try; the screenshot shows the page in Safari. The step did not check this itself, so a run where Safari never opened would also have been green. It now fails unless Safari reports the page opened.
+
 Not done: no Product Hunt or other launch post, no demo video.
 
 ## Stop
 
-Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 7.40, under the rubric's 9.0, and the queue is not empty; see Handoff.
+Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 6.88 (mean of three council runs on v5), under the rubric's 9.0, and the queue is not empty; see Handoff.
 
 ## Handoff
 
@@ -176,8 +210,8 @@ Open items, in the order I would do them:
 2. Learn a style from a YouTube link on a home connection. YouTube asked GitHub's machines to sign in on every field run and is blocked at the office. A downloaded file and other video links work.
 3. A person opens the app on a Mac, installs the APK on a phone, adds the phone page to an iPhone home screen. Automation has done each of these; nobody has held the device.
 4. Someone who has not seen the app installs it from the README alone (the judges' top fix for C5).
-5. Style match judged by eye, and on more than five numbers.
-6. The look and the sound while scrubbing; richer Remotion and HyperFrames title designs.
+5. Style match judged by eye on a real reference. It now uses nine numbers and a round-trip check, but the round trip is the best case (the same clips, the app's own sliders).
+6. A person listens to the sound while scrubbing and looks at the three title designs next to a hand-made piece. Both are in the app and checked by automation; nobody has judged them.
 7. Bring over the work that exists only on Juwen's MacBook Pro (a branch made on 8 Dec from the old private history, never pushed): iPhone 15 Pro footage (HDR tone-down, Apple Log, rotation, variable frame rate, place tags stripped), speech recognition without onnxruntime on an Intel Mac with Python 3.14, Mac title fonts. It has to be rebased onto the public main and looked through for private details first; pushing the branch as it is would put the old private history into the public repo. Until then the public download may not install speech recognition on that Mac.
 8. The cut planner is a set of rules, not a language model. A model-backed planner is a possible later step, not a promise.
 
