@@ -9,7 +9,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (58), the UI walk-through (42 checks), the phone page walk-through (11 checks)
+- [x] Tests (84 by 0.8.0; 58 at the first release), the UI walk-through (42 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
@@ -28,6 +28,10 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style match on nine numbers, shown by eye under the reference, and checked by a round trip with a known look (round 5, 0.4.0)
 - [x] Richer title designs: Rise, Plate, Typed, a rolling day number and captions that follow the voice, in all three title engines (round 5, 0.5.0)
 - [x] No captions for words nobody said at the end of a clip: two guards and a field check that cuts a real talk at twelve lengths (round 6, 0.5.1)
+- [x] A short made-up ending is left out, and the check looks at the whole-talk runs too (round 10, 0.7.1)
+- [x] The editor as a Windows program with Python inside, built, started and checked by the release (round 11, 0.8.0)
+- [ ] A Mac app on the release (built and checked on GitHub's Apple-silicon Mac; not signed, ffmpeg redistribution not checked, his MacBook is Intel)
+- [ ] A real iPhone 15 Pro clip through 0.7.0's phone footage path
 
 ## Assumptions
 
@@ -237,9 +241,23 @@ Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro".
 - Assumed: three or more unsure words squeezed into the last second are never real talk. On the 96 recorded cut ends that holds. One English talk.
 - Still not caught: a made-up ending Whisper is sure of, one of one or two words more than 0.35 s before the end, one given enough time, made-up words in the middle of a clip.
 
+### Round 11 - the program without Python (0.8.0)
+
+- Why: 0.6.0 made the editor an app with its own window, but only on the MacBook it was built on. The handoff listed as open: the packed app on Windows, on an Apple-silicon Mac, and in a release. Every download still needed Python on the computer.
+- Built: `scripts/app_field.py` (standard library only) starts the packed program the way a double-click does, with every PYTHON variable removed and only the system folders on PATH, into a new data folder. By itself (the window reports what it loaded and closes) and with `doctor`, `demo`, `edit` after its name. 13 checks. `field.yml` has a job for it on Windows and macOS; `release.yml` builds `Sunting-Windows-App.zip`, runs the same check, and publishes only if it passes.
+- In the app: the packed program is also the command line and writes to `sunting-app.log`; a fault in a packed command ends it with code 1 instead of a box; PowerShell by its full path; tones when no voice can be started; `core.PACKED_TOOLS` puts the packed ffmpeg before any other; `say` gives the sample clips a voice on a Mac. Three new tests (84).
+- Run 48373812941 (Windows only; no Mac machine took the job): 10 of 12. Eleventh fault: `demo` stopped half way (no `powershell` on the short PATH) and the program waited 900 s in an error box. Speech 0 of 5 clips as a result.
+- Run 48379308135: Windows 12 of 12. Mac 11 of 12: talk heard in 0 of 8 clips, because the sample clips never had a voice on a Mac (`speak` was Windows only; the Mac download's sample had the same gap and its field job did not look). Reading that job's `doctor` output showed the twelfth fault: ffmpeg was Homebrew's, not the one packed inside.
+- Run 48381947245: 13 of 13 on both. Windows: zip 156 MB, 404 MB and 371 files unzipped, window in 6.1 s in Edge WebView2, ffmpeg fetched by the program, speech in 3 of 8 clips, 38.16 s video. Mac (macOS 26.7, arm64): 589 MB, Homebrew moved away for the check, ffmpeg from inside the app, window in 4.6 s, speech in 3 of 8 clips, 32.16 s video.
+- Assumed: ffmpeg is not packed into the public Windows program. The build the app fetches is a GPL build; the program downloads it on its first start, as the zip with the launcher always has. Costs a download of about 100 MB on first start and means the first start needs the network.
+- Assumed: no Mac app on the release. GitHub builds it for Apple silicon and Juwen's MacBook is Intel; it is signed ad hoc only, so a downloaded copy is stopped by Gatekeeper; and I did not check whether Homebrew's ffmpeg-full build may be passed on inside it. It is built and checked in the field workflow instead.
+- Assumed: an unsigned Windows program is acceptable for now (SmartScreen: More info, Run anyway). A code-signing certificate costs money and needs Juwen's identity.
+- Assumed: the release waits for the packed-program check. If that check fails (it needs the network for ffmpeg and the speech model), no download of that version is published until it is run again.
+- Not shown: a computer with no Python at all (GitHub's machines have one; the program was started without it on PATH and brings its own). A person clicking through the window. The licences of the packed packages: their licence files are inside (33 files, 16 packages), but I did not go through what each asks of someone who passes the program on.
+
 ## Security
 
-`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree, on the 0.5.1 tree, on the 0.5.3 tree and on the 0.7.1 tree (75 files there). `secure.py settings`: ok.
+`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree, on the 0.5.1 tree, on the 0.5.3 tree, on the 0.7.1 tree (75 files there) and on the 0.8.0 tree (76 files). `secure.py settings`: ok.
 
 ## Ship
 
