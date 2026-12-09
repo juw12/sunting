@@ -46,6 +46,18 @@ def keep_a_log() -> Path:
     return target
 
 
+def hear_the_window() -> None:
+    """What pywebview has to say (a browser engine that did not start, say) goes where the app's words go."""
+    import logging
+
+    logger = logging.getLogger("pywebview")
+    if not any(getattr(handler, "sunting", False) for handler in logger.handlers):
+        handler = logging.StreamHandler(sys.stdout)
+        handler.sunting = True
+        handler.setFormatter(logging.Formatter("window: %(levelname)s %(message)s"))
+        logger.addHandler(handler)
+
+
 def choose(window, kind: str) -> str:
     """The system's own 'choose a folder / file' window, owned by the app's window."""
     import webview
@@ -58,6 +70,59 @@ def choose(window, kind: str) -> str:
     if not picked:
         return ""
     return str(picked if isinstance(picked, str) else picked[0])
+
+
+WINDOW = {"state": ""}  # how the window got its page: "waiting", then "window", "reloaded", "browser" or "closed"
+PATIENCE = 25.0  # seconds without a call from the page before the next step
+
+
+def page_asked() -> bool:
+    """True once the window's page has called the editor: it is drawn and its script runs."""
+    return bool(server.PAGE_CALLS)
+
+
+def watch_window(window, address: str, stop: threading.Event, patience: float = PATIENCE, opener=None) -> str:
+    """A window that stays empty is not left that way.
+
+    Seen once on an office PC: the window opened, its page never loaded, and nothing said why. So: if the page
+    has not called the editor after `patience` seconds the window is told to load it again, and after as long
+    again the editor is opened in the browser, where it works the same. Closing the window still stops it.
+    """
+
+    def wait() -> bool:
+        end = time.time() + patience
+        while time.time() < end and not stop.is_set():
+            if page_asked():
+                return True
+            stop.wait(min(0.5, patience / 10))
+        return page_asked()
+
+    WINDOW["state"] = "waiting"
+    if wait():
+        WINDOW["state"] = "window"
+    elif not stop.is_set():
+        print(f"the window has not loaded the editor after {patience:.0f} s, loading it again", flush=True)
+        try:
+            window.load_url(address)
+        except Exception as error:  # a window that never came up cannot be told anything
+            print(f"the window could not be told to load it: {error}", flush=True)
+        if wait():
+            WINDOW["state"] = "reloaded"
+        elif not stop.is_set():
+            print(f"the window is still empty, opening the editor in the browser instead: {address}", flush=True)
+            if opener is None:
+                import webbrowser
+
+                opener = webbrowser.open
+            try:
+                opener(address)
+                WINDOW["state"] = "browser"
+                window.set_title(f"{TITLE} - opened in your browser (close this window to stop)")
+            except Exception as error:
+                print(f"could not open the browser or name the window: {error}", flush=True)
+    if WINDOW["state"] == "waiting":  # closed before any of it, or the browser could not be opened
+        WINDOW["state"] = "closed" if stop.is_set() else "empty"
+    return WINDOW["state"]
 
 
 def window_report(window, target: str, wait: float = 60.0, first: str = "") -> dict:
@@ -82,6 +147,10 @@ def window_report(window, target: str, wait: float = 60.0, first: str = "") -> d
         while time.time() < patient and (not server.PAGE_TOLD or server.PAGE_TOLD.get("fetch") == "fetching"):
             time.sleep(0.5)
         seen["page_told"] = dict(server.PAGE_TOLD)
+    settled = time.time() + 3
+    while seen["started"] and WINDOW["state"] == "waiting" and time.time() < settled:
+        time.sleep(0.1)  # the watcher looks twice a second
+    seen["window"] = WINDOW["state"]
     try:
         seen["address"] = window.get_current_url() or ""
     except Exception as error:  # some window kinds cannot say
@@ -99,6 +168,7 @@ def run(report: str = "") -> int:
         print("The app window needs pywebview:  pip install pywebview   (opening the browser instead)", flush=True)
         return server.serve(8787, True)
     log = keep_a_log()
+    hear_the_window()
     tools = use_packed_tools()
     web = server.make_server(0)  # this computer only, any free port
     threading.Thread(target=web.serve_forever, daemon=True).start()
@@ -118,9 +188,13 @@ def run(report: str = "") -> int:
 
     store = core.data_root() / "window"
     store.mkdir(parents=True, exist_ok=True)
+    closed = threading.Event()
+    del server.PAGE_CALLS[:]  # only this window's page counts
+    threading.Thread(target=watch_window, args=(window, address, closed), daemon=True).start()
     try:
         webview.start(after_start, private_mode=False, storage_path=str(store))
     finally:
+        closed.set()
         server.PICKER = None
         web.shutdown()
         web.server_close()

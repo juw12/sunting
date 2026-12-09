@@ -250,3 +250,65 @@ def test_sample_clips_get_the_macs_own_voice(monkeypatch, tmp_path):
     assert demo.speak("Day twelve.", tmp_path / "voice.wav") is True
     assert asked[0][0] == "/usr/bin/say" and asked[0][-1] == "Day twelve." and "-o" in asked[0]
     assert demo.speak("Day twelve.", tmp_path / "other.wav") is False  # then tone bursts, as before
+
+
+class EmptyWindow:
+    """A window whose page never loads by itself, as seen once on an office PC."""
+
+    def __init__(self, loads_when_told=False, deaf=False):
+        self.loads_when_told, self.deaf, self.told, self.title = loads_when_told, deaf, [], ""
+
+    def load_url(self, address):
+        if self.deaf:
+            raise RuntimeError("Main window failed to start")
+        self.told.append(address)
+        if self.loads_when_told:
+            server.PAGE_CALLS.append(("/api/state", "test window"))
+
+    def set_title(self, title):
+        self.title = title
+
+
+def test_a_window_that_loads_its_page_is_left_alone(monkeypatch):
+    monkeypatch.setattr(server, "PAGE_CALLS", [("/api/state", "test window")])
+    window, opened = EmptyWindow(), []
+    assert desktop.watch_window(window, "http://127.0.0.1:1/", threading.Event(), patience=0.3, opener=opened.append) == "window"
+    assert window.told == [] and opened == [] and window.title == ""
+
+
+def test_an_empty_window_is_told_to_load_the_page_again(monkeypatch, capsys):
+    monkeypatch.setattr(server, "PAGE_CALLS", [])
+    window, opened = EmptyWindow(loads_when_told=True), []
+    assert desktop.watch_window(window, "http://127.0.0.1:1/", threading.Event(), patience=0.3, opener=opened.append) == "reloaded"
+    assert window.told == ["http://127.0.0.1:1/"] and opened == []
+    assert "loading it again" in capsys.readouterr().out
+
+
+def test_a_window_that_stays_empty_opens_the_editor_in_the_browser(monkeypatch, capsys):
+    monkeypatch.setattr(server, "PAGE_CALLS", [])
+    for window in (EmptyWindow(), EmptyWindow(deaf=True)):
+        opened = []
+        assert desktop.watch_window(window, "http://127.0.0.1:1/", threading.Event(), patience=0.3, opener=opened.append) == "browser"
+        assert opened == ["http://127.0.0.1:1/"]
+        assert "browser" in window.title and "close this window" in window.title
+    said = capsys.readouterr().out
+    assert "opening the editor in the browser instead: http://127.0.0.1:1/" in said
+    assert "could not be told" in said  # the deaf window's own words are in the log
+
+
+def test_a_closed_window_opens_no_browser(monkeypatch):
+    monkeypatch.setattr(server, "PAGE_CALLS", [])
+    window, opened, closed = EmptyWindow(), [], threading.Event()
+    threading.Timer(0.2, closed.set).start()
+    began = time.time()
+    assert desktop.watch_window(window, "http://127.0.0.1:1/", closed, patience=5.0, opener=opened.append) == "closed"
+    assert time.time() - began < 2 and window.told == [] and opened == []
+
+
+def test_the_window_report_says_how_the_window_got_its_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("SUNTING_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(server, "PAGE_CALLS", [("/api/state", "test window")])
+    monkeypatch.setattr(desktop, "WINDOW", {"state": "reloaded"})
+    seen = desktop.window_report(FakeWindow(), str(tmp_path / "window.json"), wait=1)
+    assert seen["started"] is True and seen["window"] == "reloaded"
+    assert json.loads((tmp_path / "window.json").read_text(encoding="utf-8"))["window"] == "reloaded"

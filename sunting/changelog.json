@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.8.2",
+    "date": "2026-12-09",
+    "title": "A window that stays empty is not left that way",
+    "items": [
+      "The released 0.8.1 program was downloaded on the office PC, compared with `SHA256SUMS.txt` and put through the 14 checks: 12 of 14. What 0.8.1 was made for worked: ffmpeg arrived (the first download came in damaged and the program started over by itself), `doctor` was all ok, the sample clips were made, speech was heard in 3 of 8 of them and a 34.72 s video was written. But the window opened and its page never loaded, for the whole 350 s the program ran, and nothing said why.",
+      "I could not make it happen again. The same program was started four more times on that PC: once more with ffmpeg already there (window in 6.4 s), twice into a new data folder (26.7 s and 47.5 s, one of them with a damaged download put there on purpose), and the build of the branch had loaded there an hour earlier. So the cause is not known. What is known is what the program did about it: nothing.",
+      "Now the program watches its own window. If the page has not called the editor 25 s after the start, the window is told to load it again. If it is still empty 25 s later, the editor is opened in the browser, where it works the same, and the window's title says so and that closing it stops the editor. Each step is written to `sunting-app.log`.",
+      "What pywebview itself reports (a browser engine that did not start, for instance) is written to `sunting-app.log` too. Before, it went nowhere in a packed program, which is why the empty window left no trace.",
+      "Tried with a real window on that PC: a window opened on an empty page had the editor in it after being told to load it again, and a window that refuses to load anything led to the browser step and got the new title. The step that really opens the browser was not run there, to keep tabs from opening on a computer in use; it is the same call the launcher zip has always used.",
+      "The window report says how the window got its page (`window`, `reloaded`, `browser`), and the check of the packed program does not count an editor that had to be opened in the browser as a window that loaded. Five new tests (99)."
+    ]
+  },
+  {
     "version": "0.8.1",
     "date": "2026-12-09",
     "title": "The Windows program gets its ffmpeg on an office PC",
