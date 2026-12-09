@@ -102,9 +102,9 @@ Besides the synthetic test clips, 0.2.0 was run on eight real Sony 4K clips stra
 
 Two faults showed up only on the real clips and are fixed: with few clips the montage sliced one clip into back-to-back 0.7 s pieces (37 cuts, now 25 longer ones), and film grain pushed the final to 74 Mbit/s (278 MB for 30 s, now capped at 20 Mbit/s for 1080x1920: 76 MB).
 
-### Field checks (0.3.0 to 0.5.0)
+### Field checks (0.3.0 to 0.5.1)
 
-Things the synthetic tests cannot show are run by a separate workflow, [`field.yml`](.github/workflows/field.yml), on GitHub's machines with `scripts/field.py`. Results of the run on the released 0.5.0 (9 Dec 2026, run 48296453898 on main; the Android row is from run 48297894398, see below the table):
+Things the synthetic tests cannot show are run by a separate workflow, [`field.yml`](.github/workflows/field.yml), on GitHub's machines with `scripts/field.py`. Results of the run on the released 0.5.0 (9 Dec 2026, run 48296453898 on main). Two rows come from other runs: the Android row from run 48297894398 and the end-of-a-clip row from run 48303465489 on the 0.5.1 code; both are explained below the table. The workflow is run again on each release, and those runs are in the repository's Actions tab.
 
 | Check | Result |
 | --- | --- |
@@ -112,18 +112,23 @@ Things the synthetic tests cannot show are run by a separate workflow, [`field.y
 | Style match round trip on those S-Log3 clips (a known look put on, learned back from the video alone, matched) | Colour difference to the known look (Delta E, about 2 is just visible): warm and faded 4.65 with no look, 3.26 after matching; cool and hard 10.76 with no look, 4.67 after matching. Over four runs of the same code the second figure was 4.2 to 4.7. |
 | S-Log2 (one 4K 24p clip from an a7S II, `ILCE-7SM2`; run on the build computer on 0.3.1, not on GitHub) | 11 of 11. Camera read from the XML inside the MP4, picture profile from the camera's timed data track. Tonal spread from 119 to 215, saturation from 0.05 to 0.13, nothing clipped or crushed. |
 | a6400 HLG (two 4K 25p clips, BT.2020) | 17 of 17. Under 0.8 % clipped, at most 2.2 % crushed, middle grey at 53 to 59. Round trip: warm and faded 4.62 to 2.56, cool and hard 10.79 to 2.85 (2.6 to 2.9 over four runs). |
-| Real speech (60 s of a public-domain NASA talk) | 10 of 10 with the quick setting (164 words heard) and 10 of 10 with the careful one (153 words). Every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture, and every caption knows when each of its words is said (37 of 37 and 34 of 35 phrases use the heard times; the other one is spread by the length of its words). The run before this one, on the same code, heard 153 words with the quick setting and 154 with the careful one. The count moves by about ten words from run to run, so these runs do not show the careful setting to be better on this clear recording. |
+| Real speech (60 s of a public-domain NASA talk) | 10 of 10 with the quick setting (164 words heard) and 10 of 10 with the careful one (153 words). Every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture, and every caption knows when each of its words is said (37 of 37 and 34 of 35 phrases use the heard times; the other one is spread by the length of its words). The run before this one, on the same code, heard 153 words with the quick setting and 154 with the careful one. The count moves by about ten words from run to run, so these runs do not show the careful setting to be better on this clear recording. The eleven extra words of the quick setting in this run were not better hearing: ten of them are not in the recording (see below the table). |
+| The end of a clip (the same talk cut at twelve lengths from 52 to 64 s, stored as AAC and read back, both speech settings, 0.5.1) | 27 of 27. Each of the 24 cuts is compared with a longer cut heard with the careful setting: no cut ends in more than one word that is not said. Five last words were left out as unsure and cut by the end of the recording: three are not said there ("for scientists." and "unders...", with the cut inside the word understanding) and two are the word understanding itself with the cut 0.03 s after it. No words were left out as written faster than anyone talks. |
 | Learn a style from a link (a Creative Commons film on the Internet Archive) | 4 of 4, and the measured cut count agrees with ffmpeg's own scene detector (138 against 123 over 10 minutes). |
 | Title designs (every design in every engine on a GitHub Windows machine, 5 s at 540x960 each) | 46 of 46. All three engines install and draw all 125 frames of every design. Plate: 10 to 11 % of the title band is the accent colour (under 0.5 % in the other designs). Typed: a quarter of the letters' area after two letters. Rolling number: Remotion and HyperFrames differ from the same title without a roll before it turns and not after; the built-in engine has no roll, as the app says. Word caption: the accent colour moves 194 to 233 px to the right from the first word to the last. |
 | Windows and Mac downloads (unzipped and used on GitHub's Windows and Mac machines; on the Mac in Chromium and in Safari's engine) | 42 of 42 in all three. The scrub sound is reported as played at the frame asked for in every browser. |
 | iPhone (Safari's engine with an iPhone 14 profile, and Safari in the iOS Simulator) | 11 of 11; the live page opens in Safari on a simulated iPhone 17 Pro. |
-| Android (the released 0.4.0 APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, reports version 0.4.0, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
+| Android (the released 0.5.0 APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, reports version 0.5.0, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
 
 The a6400 and a7S II clips are sample files other owners shared publicly. They were used for the measurement and not kept; I looked at the before and after frames once and deleted them.
 
 These checks found five faults. Four were fixed in 0.3.0: a talk cut could start in the middle of a sentence; a soft cut in a reference video was counted as several cuts; a web address in speech was split across caption lines; and on iPhone **Save notes** goes to the share sheet, which the phone test did not expect. The fifth was fixed in 0.3.1: an S-Log2 clip from an older Sony body was not recognised as log and stayed flat.
 
 The round trip added in 0.4.0 found a sixth: the style match of 0.3.1 could leave the picture further from the look than no look at all (10.66 against 5.94 on real 4K clips), because film grain was read as colour and five numbers left exposure and split toning unmatched. Fixed in 0.4.0; the same clips now come back at 2.15 and 2.07.
+
+The speech check found a seventh and an eighth, both at the end of a clip, fixed in 0.5.1. In run 48296453898 the quick setting wrote ten words after the end of the talk that nobody says ("and it's going to be a big part of it"), and the captions grew from 34 lines to 37. It happened in one of six runs of that setting and the times of those words were not recorded. Words written faster than anyone can talk, seven or more in a row, are now left out. To see the end of a clip properly the talk is now cut at twelve lengths, and that caught the eighth in its first run (48301729856): with the cut inside the word understanding the quick setting wrote "research for scientists." where the talk goes on "research, or understanding data". The recognition gave those two words a probability of 0.3 and 0.0. A last word that ends within 0.35 s of the end of the recording and has a probability under 0.5 is now left out. Both kinds of left-out words are kept in the clip's analysis file (`unsaid`, `cut_off`).
+
+The Android job of run 48296453898 failed 8 of 10, and that was the check, not the app: it waited for the word Drop, which is also inside AirDrop on the first page, and read the first page as an empty list. It now waits for the buttons themselves (run 48297894398, 10 of 10 on the same APK).
 
 Still not verified:
 
@@ -132,6 +137,7 @@ Still not verified:
 - The style match on a real reference. The round trip is the best case (the same clips, a look made with these sliders, two frames per look) and its result moves by up to half a Delta E from run to run. Nobody has compared a matched video with its reference side by side.
 - A physical iPhone, Android phone or Mac in someone's hands. The simulator, emulator and GitHub Mac are the real operating systems, but nobody has held the device.
 - Whisper's `base` model mishears some words (it heard "science.nasa.gov" as "science.nacid.gov" in one run). Since 0.3.1 the app lets you choose a more careful setting (`small` or `medium`, also `--whisper` on the command line); they are slower. The field runs used `small` on the same talk; it heard one word more than `base` in one run and eleven fewer in the next, so whether it hears better, here or on harder sound (wind, a second voice, another language), has not been measured.
+- The rule for words written faster than anyone talks has not been seen catching a real case: the ten made-up words came up once, before the rule existed, and not again in 24 cuts. It is tested on made-up times and on the real fast talk around them. A made-up ending of fewer than seven words that Whisper is sure of, or one that is given enough time, is not caught. The rule for the last word also leaves out a real word when the recording stops within 0.35 s of it and Whisper is unsure. Both were measured on one English talk.
 
 ## Phone version
 
@@ -159,13 +165,13 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 53 tests on synthetic clips, a minute or two
+python -m pytest -q                 # 58 tests on synthetic clips, a minute or two
 python -m sunting serve --no-browser --port 8791
 python tests/ui_flow.py             # walks the whole app in Edge, 42 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks
 ```
 
-Both walks use Edge by default; `SUNTING_BROWSER=webkit` (or `chromium`, `firefox`) picks another Playwright browser. `python scripts/field.py` holds the field checks above (`speech`, `footage`, `learn`, `cuts`); they need the network and a few minutes, so they run from the field workflow and not on every change.
+Both walks use Edge by default; `SUNTING_BROWSER=webkit` (or `chromium`, `firefox`) picks another Playwright browser. `python scripts/field.py` holds the field checks above (`speech`, `tail`, `footage`, `learn`, `cuts`); they need the network and a few minutes, so they run from the field workflow and not on every change.
 
 ## Licence
 
