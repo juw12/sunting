@@ -177,6 +177,8 @@ def speech(args) -> int:
     said = " ".join(segment["text"] for segment in heard["segments"])
     words = [word for segment in heard["segments"] for word in segment["words"]]
     print("heard:", said[:400], flush=True)
+    if heard.get("unsaid"):
+        print("left out:", json.dumps([[word["s"], word["e"], word["w"], word.get("p")] for word in heard["unsaid"]]), flush=True)
     note("the recording is seen as someone talking", clip["kind"] == "talk" and heard["transcribed"], f"{counted}, language {heard.get('language')}")
     note("whisper writes down what was said", len(words) >= args.seconds * 0.8, f"{len(words)} words in {args.seconds} s")
     wanted = [word.strip().lower() for word in args.words.split(",") if word.strip()]
@@ -216,7 +218,8 @@ def speech(args) -> int:
         rows = np.flatnonzero(changed.any(axis=1))
         band = f"rows {rows[0]}-{rows[-1]} of 180" if len(rows) else "nothing"
         note("the caption is drawn on the picture", 0.003 < float(changed.mean()) < 0.35, f"{float(changed.mean()):.2%} of the frame is caption, {band}")
-    core.write_json(out / "speech.json", {"heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12], "render_seconds": record["seconds"]})
+    core.write_json(out / "speech.json", {"heard": said, "words": len(words), "talk_cuts": len(talk), "captions": marks["captions"][:12], "render_seconds": record["seconds"],
+                                         "last_words": [[word["s"], word["e"], word["w"], word.get("p")] for word in words[-16:]], "left_out": heard.get("unsaid", [])})
     shutil.rmtree(work, ignore_errors=True)
     return finish()
 
@@ -228,29 +231,36 @@ def plain(word: str) -> str:
 def tail(args) -> int:
     """The end of a clip. Whisper can go on writing after the sound stops; nothing may be written down that is not said.
 
-    The same recording is cut at several lengths. What is said is taken from a longer cut heard with the careful
-    setting: the last words of every short cut have to be in it.
+    The same recording is cut at several lengths, each cut stored the way a camera stores sound (AAC) and read back.
+    What is said is taken from a longer cut heard with the careful setting: the last words of every short cut have
+    to be in it, and no words that are in it may have been left out as made up.
     """
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="sunting-field-"))
     source = fetch(args.source, work)
 
-    def heard(seconds: int, size: str) -> list[dict]:
+    def heard(seconds: float, size: str) -> dict:
         wav = work / f"cut-{seconds}.wav"
         if not wav.exists():
-            core.ffmpeg(["-y", "-i", str(source), "-t", str(seconds), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
-        result = analyze.transcribe(str(wav), size)
-        return [word for segment in (result or {}).get("segments", []) for word in segment["words"]]
+            camera = work / f"cut-{seconds}.m4a"
+            core.ffmpeg(["-y", "-i", str(source), "-t", str(seconds), "-vn", "-c:a", "aac", "-b:a", "128k", str(camera)])
+            core.ffmpeg(["-y", "-i", str(camera), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+        return analyze.transcribe(str(wav), size) or {"segments": [], "unsaid": []}
 
-    lengths = [int(part) for part in args.lengths.split(",")]
-    truth = [plain(word["w"]) for word in heard(max(lengths) + 25, "small")]
+    def spoken(result: dict) -> list[dict]:
+        return [word for segment in result["segments"] for word in segment["words"]]
+
+    lengths = [float(part) for part in args.lengths.split(",")]
+    longer = max(lengths) + 25
+    truth = [plain(word["w"]) for word in spoken(heard(longer, "small"))]
     truth = [word for word in truth if word]
-    note("the longer cut is heard", len(truth) > 40, f"{len(truth)} words in {max(lengths) + 25} s with the careful setting")
-    record = []
+    note("the longer cut is heard", len(truth) > 40, f"{len(truth)} words in {longer:g} s with the careful setting")
+    record, left_out, wrongly = [], 0, []
     for size in args.whisper.split(","):
         for seconds in lengths:
-            words = heard(seconds, size)
+            result = heard(seconds, size)
+            words = spoken(result)
             said = [plain(word["w"]) for word in words]
             keep = [index for index, word in enumerate(said) if word]
             said = [said[index] for index in keep]
@@ -258,11 +268,20 @@ def tail(args) -> int:
             last = max((block.a + block.size for block in blocks if block.size >= 2), default=0)
             extra = [words[index] for index in keep[last:]]
             detail = "; ".join(f"{word['w']} {word['s']}-{word['e']} p{word.get('p')}" for word in extra)
-            print("tail:", size, seconds, json.dumps([[word["s"], word["e"], word["w"], word.get("p")] for word in words[-8:]]), flush=True)
+            print("tail:", size, f"{seconds:g}", json.dumps([[word["s"], word["e"], word["w"], word.get("p")] for word in words[-8:]]), flush=True)
+            unsaid = result.get("unsaid", [])
+            if unsaid:
+                left_out += len(unsaid)
+                print("left out:", size, f"{seconds:g}", json.dumps([[word["s"], word["e"], word["w"], word.get("p")] for word in unsaid]), flush=True)
+                gone = [plain(word["w"]) for word in unsaid if plain(word["w"])]
+                if any(truth[at : at + len(gone)] == gone for at in range(len(truth) - len(gone) + 1)):
+                    wrongly.append(f"{size} at {seconds:g} s: {' '.join(word['w'] for word in unsaid)}")
             # one word may be cut in half by the end of the clip and misheard
-            note(f"{size}, cut at {seconds} s: the last words are words that are said", len(extra) <= 1,
+            note(f"{size}, cut at {seconds:g} s: the last words are words that are said", len(extra) <= 1,
                  f"{len(words)} words, {len(extra)} at the end not in the longer cut" + (f": {detail}" if extra else ""))
-            record.append({"setting": size, "seconds": seconds, "words": len(words), "not_said": [word["w"] for word in extra]})
+            record.append({"setting": size, "seconds": seconds, "words": len(words), "not_said": [word["w"] for word in extra],
+                           "left_out": [[word["s"], word["e"], word["w"], word.get("p")] for word in unsaid]})
+    note("no words that are said were left out as made up", not wrongly, wrongly or f"{left_out} words left out in {len(record)} cuts")
     core.write_json(out / "tail.json", record)
     shutil.rmtree(work, ignore_errors=True)
     return finish()
@@ -483,7 +502,7 @@ def main() -> int:
     six.add_argument("--out", default="field-out")
     seven = sub.add_parser("tail")
     seven.add_argument("source")
-    seven.add_argument("--lengths", default="52,54,56,58,60,62,64")
+    seven.add_argument("--lengths", default="52,54,56,58,59.4,59.6,59.8,60,60.2,60.4,62,64")
     seven.add_argument("--whisper", default="base,small")
     seven.add_argument("--out", default="field-out")
     args = parser.parse_args()

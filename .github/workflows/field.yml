@@ -244,7 +244,7 @@ jobs:
           python scripts/field.py speech
           "https://commons.wikimedia.org/wiki/Special:FilePath/How_Can_I_Get_Involved_with_NASA_Science.webm"
           --words nasa,science --whisper small --out field-out/careful
-      - name: The end of a clip (the talk cut at seven lengths; nothing written down that is not said)
+      - name: The end of a clip (the talk cut at twelve lengths; nothing written down that is not said)
         if: always()
         run: >
           python scripts/field.py tail

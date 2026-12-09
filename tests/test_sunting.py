@@ -807,3 +807,65 @@ def test_word_times_are_kept_when_the_board_saves_and_a_style_keeps_only_known_d
     kept = style.save_style(look)
     assert (style.get_style(kept["id"])["text"]["title_design"], style.get_style(kept["id"])["text"]["caption_design"]) == ("type", "word")
     style.delete_style(kept["id"])
+
+
+# ---------- 0.5.1: words Whisper makes up when the sound stops in the middle of a word
+
+# The end of a real talk as the field run heard it, and the ten words one run wrote after it that nobody said.
+REAL_END = [(57.55, 57.87, "data"), (57.87, 58.11, "that's"), (58.11, 58.25, "going"), (58.25, 58.39, "to"),
+            (58.39, 58.47, "be"), (58.47, 58.71, "used"), (58.71, 58.83, "in"), (58.83, 59.23, "research.")]
+MADE_UP = "and it's going to be a big part of it.".split()
+
+
+def timed(rows):
+    return [{"s": s, "e": e, "w": w, "p": 0.9} for s, e, w in rows]
+
+
+def squeezed(texts, start, seconds):
+    step = seconds / len(texts)
+    return timed([(round(start + i * step, 2), round(start + (i + 1) * step, 2), text) for i, text in enumerate(texts)])
+
+
+def test_words_written_faster_than_anyone_talks_are_left_out():
+    words = timed(REAL_END) + squeezed(MADE_UP, 59.23, 0.77)
+    marked = analyze.unsayable(words, "en")
+    assert [word["w"] for word, bad in zip(words, marked) if bad] == MADE_UP
+    # the fast real words just before them are kept, and so is all of it when there is time to say it
+    assert not any(marked[: len(REAL_END)])
+    assert not any(analyze.unsayable(timed(REAL_END) + squeezed(MADE_UP, 59.23, 2.0), "en"))
+
+
+def test_fast_talk_and_short_endings_are_kept():
+    burning = timed([(52.09, 52.33, "Every"), (52.33, 52.57, "one"), (52.57, 52.65, "of"), (52.65, 52.81, "these"),
+                     (52.81, 52.99, "is"), (52.99, 53.13, "a"), (53.13, 53.41, "burning"), (53.41, 53.67, "science.")])
+    assert not any(analyze.unsayable(burning, "en"))
+    # fewer than seven squeezed words are not caught: three or four short words can really be said that fast
+    assert not any(analyze.unsayable(timed(REAL_END) + squeezed(MADE_UP[:6], 59.23, 0.5), "en"))
+    # a language written without spaces comes back a character at a time, ten a second is ordinary talk
+    characters = squeezed(list("我们今天去公园看花吧"), 1.0, 1.0)
+    assert not any(analyze.unsayable(characters, "zh"))
+    assert all(analyze.unsayable(characters, "en"))
+
+
+def test_a_made_up_ending_does_not_reach_the_transcript(tmp_path, monkeypatch):
+    import wave
+    from types import SimpleNamespace
+
+    heard = timed(REAL_END) + squeezed(MADE_UP, 59.23, 0.77)
+
+    class Model:
+        def transcribe(self, audio, **options):
+            words = [SimpleNamespace(start=w["s"], end=w["e"], word=" " + w["w"], probability=w["p"]) for w in heard]
+            return [SimpleNamespace(words=words)], SimpleNamespace(language="en")
+
+    monkeypatch.setattr(analyze, "whisper_model", lambda size: Model())
+    wav = tmp_path / "talk.wav"
+    with wave.open(str(wav), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x00\x00" * 16000)
+    result = analyze.transcribe(str(wav), "base")
+    said = " ".join(segment["text"] for segment in result["segments"])
+    assert said.endswith("used in research.") and "big part" not in said
+    assert [word["w"] for word in result["unsaid"]] == MADE_UP

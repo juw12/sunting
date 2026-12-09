@@ -148,7 +148,37 @@ def transcribe(wav: str, size: str, language: str | None = None) -> dict | None:
         for w in (segment.words or [])
         if w.word.strip()
     ]
-    return {"language": info.language, "segments": sentences(words)}
+    squeezed = unsayable(words, info.language)
+    said = [word for word, bad in zip(words, squeezed) if not bad]
+    unsaid = [word for word, bad in zip(words, squeezed) if bad]
+    if unsaid:
+        print(f"whisper: left out {len(unsaid)} words written faster than anyone can say them: "
+              + " ".join(word["w"] for word in unsaid)[:160], flush=True)
+    return {"language": info.language, "segments": sentences(said), "unsaid": unsaid}
+
+
+# Whisper can go on writing when the sound stops in the middle of a word. The words it makes up have to
+# share the little sound that is left, so they come out faster than anyone talks. Seven words in a row
+# are checked, not fewer: three or four short words can be said very fast. So a made-up ending of fewer
+# than seven words is not caught. Languages written without spaces come back a character at a time and
+# get a higher limit.
+SAYABLE_RUN = 7
+SAYABLE_RATE = 7.5
+SAYABLE_RATE_UNSPACED = 14.0
+UNSPACED = {"zh", "ja", "ko", "th", "yue", "lo", "km", "my"}
+
+
+def unsayable(words: list[dict], language: str | None = None) -> list[bool]:
+    """For every word: is it in a run of seven with more words than there is time to say them?"""
+    rate = SAYABLE_RATE_UNSPACED if (language or "") in UNSPACED else SAYABLE_RATE
+    marked = [False] * len(words)
+    for first in range(len(words) - SAYABLE_RUN + 1):
+        last = first + SAYABLE_RUN - 1
+        run = words[first : last + 1]
+        # every word in the run is short: a run that holds one word of normal length is talk, however fast the rest
+        if run[-1]["e"] - run[0]["s"] < SAYABLE_RUN / rate and all(word["e"] - word["s"] < 2 / rate for word in run):
+            marked[first : last + 1] = [True] * SAYABLE_RUN
+    return marked
 
 
 def sentences(words: list[dict]) -> list[dict]:
@@ -197,6 +227,7 @@ def analyze_clip(clip: dict, whisper_size: str, language: str | None) -> dict:
             result["transcribed"] = True
             result["language"] = text["language"]
             result["segments"] = text["segments"]
+            result["unsaid"] = text.get("unsaid", [])
             words = sum(len(s["words"]) for s in text["segments"])
             result["kind"] = "talk" if words >= 5 else "broll"
         elif likely_talk:
