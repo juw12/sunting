@@ -115,7 +115,10 @@ def make_phone(folder: str | Path, size: str = "640x360") -> Path:
     if not (folder / "IMG_0002.MOV").exists():
         core.ffmpeg(["-f", "lavfi", "-t", "4", "-i", f"smptebars=s={size}:r=30", *sound,
                      "-vf", "setparams=color_primaries=bt2020:colorspace=bt2020nc", "-c:v", "prores_ks",
-                     "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-shortest", *apple,
+                     "-profile:v", "3", "-pix_fmt", "yuv422p10le",
+                     # the colour tags twice: older ffmpeg takes them from these options, newer from the filter
+                     "-color_primaries", "bt2020", "-colorspace", "bt2020nc",
+                     "-c:a", "pcm_s16le", "-shortest", *apple,
                      str(folder / "IMG_0002.MOV")])
     if not (folder / "IMG_0003.MOV").exists():
         core.ffmpeg(["-f", "lavfi", "-t", "4", "-i", f"testsrc=s={size}:r=60", *sound,
