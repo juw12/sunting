@@ -15,12 +15,30 @@ from sunting import phone  # noqa: E402
 
 out = Path(__file__).parent / "ui"
 out.mkdir(exist_ok=True)
-problems, notes = [], []
+problems, notes, refused_tool_styles = [], [], []
 
 
 def note(name, ok, detail=""):
     notes.append((name, bool(ok)))
     print(("PASS " if ok else "FAIL ") + name + (" - " + str(detail)[:160] if detail else ""), flush=True)
+
+
+def shoot(page, path):
+    """Take a picture of the page.
+
+    The screenshot tool adds a style tag of its own. In Safari's engine the page's content rule
+    (style-src 'self') refuses it and logs an error, once per picture and never without one
+    (measured: 0 errors after load and after opening the sample, 1 more after each picture).
+    That refusal is the rule working, so it is counted apart from the page's own errors.
+    """
+    page.wait_for_timeout(200)
+    before = len(problems)
+    page.screenshot(path=str(path))
+    page.wait_for_timeout(300)
+    for index in range(len(problems) - 1, before - 1, -1):
+        if "Refused to apply a stylesheet" in problems[index]:
+            refused_tool_styles.append(problems.pop(index))
+            break
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -61,7 +79,7 @@ with sync_playwright() as play:
     head = page.content()
     note("page is installable: manifest and home-screen icon", 'rel="manifest"' in head and 'rel="apple-touch-icon"' in head)
     note("it says what the phone version does not do", "does not" in page.locator("#app").inner_text())
-    page.screenshot(path=str(out / "phone-1-home.png"))
+    shoot(page, out / "phone-1-home.png")
 
     page.locator("#sample").click()
     page.wait_for_selector("article.cut")
@@ -86,7 +104,7 @@ with sync_playwright() as play:
     note("no sideways scroll at 390 px", overflow <= 0, f"{overflow} px")
     small = page.evaluate("() => [...document.querySelectorAll('button')].filter((b) => b.offsetParent && (b.offsetHeight < 36 || b.offsetWidth < 36)).length")
     note("every button is big enough for a thumb", small == 0, f"{small} too small")
-    page.screenshot(path=str(out / "phone-2-review.png"))
+    shoot(page, out / "phone-2-review.png")
 
     page.reload()
     page.wait_for_selector("article.cut")
@@ -127,7 +145,8 @@ with sync_playwright() as play:
     browser.close()
 
 web.shutdown()
-note("no console errors or failed requests", not problems, "; ".join(problems[:4]))
+tool = f"{len(refused_tool_styles)} style tag(s) of the screenshot tool refused by the page's content rule" if refused_tool_styles else ""
+note("no console errors or failed requests", not problems, "; ".join(problems[:4]) or tool)
 failed = [name for name, ok in notes if not ok]
 print(f"RESULT {len(notes) - len(failed)}/{len(notes)} passed")
 sys.exit(1 if failed else 0)
