@@ -18,6 +18,7 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
 MAC_FFMPEG = ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin")
+PACKED_TOOLS = ""  # the bin folder inside Sunting.app / Sunting.exe, set by the packed program when it starts
 NO_LIBASS = "This ffmpeg cannot draw titles and captions (it was built without libass). On a Mac: brew install ffmpeg-full, then start Sunting again."
 _TITLES: dict[str, bool] = {}
 
@@ -43,8 +44,10 @@ def data_root() -> Path:
 
 
 def tool(name: str) -> str:
-    """Full path of ffmpeg / ffprobe: the app's own bin folder first, then PATH."""
+    """Full path of ffmpeg / ffprobe: the one packed into the program, then the app's own bin folder, then PATH."""
     exe = name + (".exe" if os.name == "nt" else "")
+    if PACKED_TOOLS and (Path(PACKED_TOOLS) / exe).is_file():
+        return str(Path(PACKED_TOOLS) / exe)
     bin_dir = data_root() / "bin"
     if bin_dir.exists():
         for hit in bin_dir.rglob(exe):

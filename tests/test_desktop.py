@@ -11,6 +11,7 @@ import sys
 import threading
 import types
 import urllib.request
+from pathlib import Path
 
 from sunting import core, desktop, server
 from test_sunting import ask
@@ -109,10 +110,25 @@ def test_packed_ffmpeg_comes_first(monkeypatch, tmp_path):
     (tmp_path / "bin").mkdir()
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setattr(core, "PACKED_TOOLS", "")
     assert desktop.use_packed_tools() == str(tmp_path / "bin")
     import os
 
     assert os.environ["PATH"].split(os.pathsep)[0] == str(tmp_path / "bin")
+    # Found by the packed-program field check on a Mac: an ffmpeg installed with Homebrew was used instead of
+    # the one packed inside, because on a Mac that folder is looked at before PATH.
+    name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    installed = tmp_path / "homebrew"
+    installed.mkdir()
+    for folder in (tmp_path / "bin", installed):
+        (folder / name).write_bytes(b"x")
+    monkeypatch.setattr(core, "MAC_FFMPEG", (str(installed),))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert core.tool("ffmpeg") == str(tmp_path / "bin" / name)
+    monkeypatch.setattr(core, "PACKED_TOOLS", "")  # not packed: the installed one, as before
+    monkeypatch.setenv("SUNTING_HOME", str(tmp_path / "empty-home"))
+    if os.name != "nt":
+        assert core.tool("ffmpeg") == str(installed / name)
 
 
 def test_the_packed_program_is_also_the_command_line(home, monkeypatch, capsys):
@@ -153,3 +169,23 @@ def test_sample_clips_do_not_need_a_voice_that_cannot_be_started(monkeypatch, tm
 
     if os.name == "nt":
         assert demo.powershell().lower().endswith("powershell.exe") and os.path.isabs(demo.powershell())
+
+
+def test_sample_clips_get_the_macs_own_voice(monkeypatch, tmp_path):
+    """On a Mac the sample clips had tone bursts where the talk is, so the sample showed no talk cut and no caption."""
+    from sunting import demo
+
+    asked = []
+
+    def say(words, **_):
+        asked.append(words)
+        if len(asked) == 1:
+            Path(words[2]).write_bytes(b"RIFF" + bytes(4000))
+            return types.SimpleNamespace(returncode=0)
+        raise OSError("no voice on this Mac")
+
+    monkeypatch.setattr(demo.sys, "platform", "darwin")
+    monkeypatch.setattr(demo.subprocess, "run", say)
+    assert demo.speak("Day twelve.", tmp_path / "voice.wav") is True
+    assert asked[0][0] == "/usr/bin/say" and asked[0][-1] == "Day twelve." and "-o" in asked[0]
+    assert demo.speak("Day twelve.", tmp_path / "other.wav") is False  # then tone bursts, as before

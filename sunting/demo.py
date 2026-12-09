@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 from . import core
@@ -34,7 +35,15 @@ def powershell() -> str:
 
 
 def speak(text: str, target: Path) -> bool:
-    """Spoken test audio from the Windows voice. Returns False where there is none or it cannot be started."""
+    """Spoken test audio from the system's own voice (Windows, macOS). Returns False where there is none or
+    it cannot be started."""
+    if sys.platform == "darwin":
+        try:  # say is part of macOS; a .wav name with a data format writes a plain 16-bit WAV
+            done = subprocess.run(["/usr/bin/say", "-o", str(target), "--data-format=LEI16@22050", text],
+                                  capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return done.returncode == 0 and target.exists() and target.stat().st_size > 2000
     if os.name != "nt":
         return False
     script = (

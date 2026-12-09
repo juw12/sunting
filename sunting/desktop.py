@@ -28,10 +28,11 @@ def packed() -> bool:
 
 
 def use_packed_tools() -> str:
-    """Put the ffmpeg that was packed into the app (if any) in front of the one on PATH."""
+    """Use the ffmpeg that was packed into the app (if any) before any other on this computer."""
     folder = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "bin"
     if not folder.is_dir():
         return ""
+    core.PACKED_TOOLS = str(folder)  # also before a Homebrew ffmpeg, which core.tool() looks for ahead of PATH on a Mac
     os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
     return str(folder)
 

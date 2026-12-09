@@ -135,6 +135,13 @@ def main() -> int:
     note("with 'doctor' after its name it checks itself and finds everything it needs", code == 0 and all(working.values()),
          f"exit code {code}; " + ", ".join(f"{name} {'ok' if ok else 'MISSING'}" for name, ok in working.items()))
 
+    used = re.search(r"^ffmpeg\s+(\S.*?)\s*$", said, re.M)
+    used_path = Path(used.group(1)).resolve() if used and "MISSING" not in used.group(1) else None
+    own = bool(used_path) and any(str(used_path).lower().startswith(str(folder.resolve()).lower()) for folder in (whole, home))
+    result["ffmpeg_used"] = str(used_path or "")
+    note("the ffmpeg it uses is its own (packed inside or fetched by it), not one installed on this machine", own,
+         f"{used_path}" if used_path else "doctor names no ffmpeg")
+
     clips = out / "clips"
     code, took = start(exe, ["demo", "--folder", str(clips)], environment, 900)
     log.new()
