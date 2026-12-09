@@ -140,6 +140,7 @@ def transcribe(wav: str, size: str, language: str | None = None) -> dict | None:
     # Hand over samples, not a path: the wav is already 16 kHz mono, and this skips PyAV's decoder.
     with wave.open(wav, "rb") as handle:
         raw = handle.readframes(handle.getnframes())
+        length = handle.getnframes() / float(handle.getframerate() or 16000)
     audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     segments, info = model.transcribe(audio, word_timestamps=True, vad_filter=True, language=language or None)
     words = [
@@ -148,7 +149,64 @@ def transcribe(wav: str, size: str, language: str | None = None) -> dict | None:
         for w in (segment.words or [])
         if w.word.strip()
     ]
-    return {"language": info.language, "segments": sentences(words)}
+    squeezed = unsayable(words, info.language)
+    said = [word for word, bad in zip(words, squeezed) if not bad]
+    unsaid = [word for word, bad in zip(words, squeezed) if bad]
+    if unsaid:
+        print(f"whisper: left out {len(unsaid)} words written faster than anyone can say them: "
+              + " ".join(word["w"] for word in unsaid)[:160], flush=True)
+    stopped = cut_off(said, length)
+    if stopped:
+        said, ending = said[:-stopped], said[-stopped:]
+        print(f"whisper: left out {stopped} unsure word(s) that the end of the recording cuts: "
+              + " ".join(word["w"] for word in ending)[:160], flush=True)
+    else:
+        ending = []
+    return {"language": info.language, "segments": sentences(said), "unsaid": unsaid, "cut_off": ending}
+
+
+# Whisper can go on writing when the sound stops in the middle of a word. The words it makes up have to
+# share the little sound that is left, so they come out faster than anyone talks. Seven words in a row
+# are checked, not fewer: three or four short words can be said very fast. So a made-up ending of fewer
+# than seven words is not caught. Languages written without spaces come back a character at a time and
+# get a higher limit.
+SAYABLE_RUN = 7
+SAYABLE_RATE = 7.5
+SAYABLE_RATE_UNSPACED = 14.0
+UNSPACED = {"zh", "ja", "ko", "th", "yue", "lo", "km", "my"}
+
+
+def unsayable(words: list[dict], language: str | None = None) -> list[bool]:
+    """For every word: is it in a run of seven with more words than there is time to say them?"""
+    rate = SAYABLE_RATE_UNSPACED if (language or "") in UNSPACED else SAYABLE_RATE
+    marked = [False] * len(words)
+    for first in range(len(words) - SAYABLE_RUN + 1):
+        last = first + SAYABLE_RUN - 1
+        run = words[first : last + 1]
+        # every word in the run is short: a run that holds one word of normal length is talk, however fast the rest
+        if run[-1]["e"] - run[0]["s"] < SAYABLE_RUN / rate and all(word["e"] - word["s"] < 2 / rate for word in run):
+            marked[first : last + 1] = [True] * SAYABLE_RUN
+    return marked
+
+
+# When a recording stops in the middle of a word, Whisper guesses the word from the piece it has, and is
+# sometimes wrong ("research for scientists." where the talk goes on "research, or understanding data").
+# It says so itself: the guess comes with a low probability. A last word that ends within 0.35 s of the
+# end of the recording and that Whisper gives under 0.5 is left out, and so is the word before it by the
+# same rule. A sure word is kept, and so is any word followed by silence.
+CUT_OFF_GAP = 0.35
+CUT_OFF_SURE = 0.5
+
+
+def cut_off(words: list[dict], length: float) -> int:
+    """How many words at the end are unsure guesses at a word the end of the recording cuts."""
+    count = 0
+    for word in reversed(words):
+        if length - word["e"] < CUT_OFF_GAP and word.get("p", 1.0) < CUT_OFF_SURE:
+            count += 1
+        else:
+            break
+    return count
 
 
 def sentences(words: list[dict]) -> list[dict]:
@@ -197,6 +255,8 @@ def analyze_clip(clip: dict, whisper_size: str, language: str | None) -> dict:
             result["transcribed"] = True
             result["language"] = text["language"]
             result["segments"] = text["segments"]
+            result["unsaid"] = text.get("unsaid", [])
+            result["cut_off"] = text.get("cut_off", [])
             words = sum(len(s["words"]) for s in text["segments"])
             result["kind"] = "talk" if words >= 5 else "broll"
         elif likely_talk:

@@ -9,7 +9,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (53), the UI walk-through (42 checks), the phone page walk-through (11 checks)
+- [x] Tests (58), the UI walk-through (42 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
@@ -27,6 +27,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] The look and the sound while scrubbing a cut (round 5, 0.4.0)
 - [x] Style match on nine numbers, shown by eye under the reference, and checked by a round trip with a known look (round 5, 0.4.0)
 - [x] Richer title designs: Rise, Plate, Typed, a rolling day number and captions that follow the voice, in all three title engines (round 5, 0.5.0)
+- [x] No captions for words nobody said at the end of a clip: two guards and a field check that cuts a real talk at twelve lengths (round 6, 0.5.1)
 
 ## Assumptions
 
@@ -80,6 +81,9 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed: the day number rolls only on a card that ends in a number, and only in Remotion and HyperFrames. The built-in engine draws a plainer version of each design.
 - Assumed: a caption reworded on the board has lost the times of its words, so they are spread over the caption by the length of each word.
 - Assumed: the title field check uses a plain grey background and the words DAY 12, so its pictures are synthetic and can be kept in the repo.
+- Assumed: "faster than anyone talks" is seven words in a row inside 7/7.5 s with every one of them shorter than 2/7.5 s (14 a second for languages written without spaces). The fastest real talk in the same recording is about 6 words a second (six words in 0.96 s), so the limit sits only a little above it. The numbers come from one talk.
+- Assumed: a last word is left out when it ends within 0.35 s of the end of the recording and Whisper gives it under 0.5. Losing a real word the recording stops on is the smaller harm next to a caption nobody said; the word is kept in the analysis file under `cut_off`.
+- Assumed: what is "said" in the end-of-a-clip check is what the careful setting hears in a cut 25 s longer. It is another run of the same recogniser, not a person's transcript.
 
 ## Rubric
 
@@ -170,9 +174,19 @@ v5 scores lower than v4 on the absolute scale: 6.73, 6.90 and 7.00 on three runs
 - Checked: 53 unit tests in CI on Windows and macOS; the title sheets `tests/ui/titles-sheet.png` and `tests/ui/titles-moving.png` looked at once each; security audit clean. The full tests and the walk-through were not run on the build computer this round (it was at 100 % CPU); the 8 new tests that need no footage were.
 - Still wrong or missing after this round: Juwen's own a6400 clips; YouTube; no person on the devices; the round trip is the best case and nobody compared a matched video with its reference by eye; nobody heard the scrub sound; the title designs are simple moves judged by me from two sheets, not by a designer and not next to a hand-made piece.
 
+### Round 6 - the end of a clip (0.5.1)
+
+- The field run on the released 0.5.0 (48296453898) passed everywhere except Android (8 of 10). That was the check, not the app: it waited for the word Drop, which is inside AirDrop on the first page, and read the first page as an empty list. It now waits for the buttons themselves; run 48297894398, 10 of 10 on the released 0.5.0 APK. Another program in the emulator logged a crash in that run, and the last check passed it under the name "no crash was logged"; it is now "no crash of this app was logged" and names the other program's crash.
+- In the same run the quick speech setting heard 164 words where other runs heard 153. Reading the last words showed why: ten of them are not in the recording ("and it's going to be a big part of it"). They became captions (37 lines against 34). One of six runs of that setting did it; their word times were not recorded.
+- First guard: words written faster than anyone talks, seven or more in a row, are left out (`unsayable` in `sunting/analyze.py`). Built from where ten words had to fit, tested on made-up times and on the fast real talk around them. It has not been seen catching a real case: the ending did not come back in 24 cuts.
+- New field check `tail`: the talk cut at twelve lengths from 52 to 64 s, stored as AAC and read back, both settings, each compared with a longer cut. Its first run (48301729856) failed 25 of 26 on a second fault of the same family: with the cut inside the word understanding the quick setting wrote "research for scientists." (probability 0.3 and 0.0). The seven-word guard cannot see two words.
+- Second guard: an unsure last word (under 0.5) that ends within 0.35 s of the end of the recording is left out (`cut_off`). Run 48303465489: 27 of 27; five words left out in 24 cuts, three not said there ("for scientists.", "unders...") and two that are the real word understanding with the cut 0.03 s after it. The check fails if a left-out word is said earlier than the last 0.35 s of the cut.
+- Checked: 58 unit tests in CI on Windows and macOS (5 new ones, two of them built on the words and times of the field run); speech 10 of 10 with both settings on the new code (153 and 154 words); security audit clean.
+- Still wrong or missing after this round: a wrong ending that Whisper is sure of, or fewer than seven squeezed words away from the end, is not caught; a real unsure word right at the end is lost; one English talk; the first guard never fired on a real case. Juwen's own a6400 clips, YouTube, and a person on the devices are as before.
+
 ## Security
 
-`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 68 files, 2026-12-09, run again on 0.3.1, on 0.4.0 and on the 0.5.0 tree. `secure.py settings`: ok.
+`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree and on the 0.5.1 tree. `secure.py settings`: ok.
 
 ## Ship
 
@@ -195,12 +209,14 @@ After 0.3.1, on 2026-12-09:
 - 0.4.0: pull request #5 (branch `round-5`), squashed to `b90fa54`, tag v0.4.0. Tests on both systems: run 48279153984. Phone page: run 48279154110. Release with the Windows and Mac downloads, the APK and `SHA256SUMS.txt`: run 48280180333. Field checks on main: run 48281178815, all nine jobs green, the Android job on the released 0.4.0 APK.
 - 0.5.0: pull request #6 (branch `titles`). Title designs alone: field run 48285154314, 46 of 46. Every field job on the branch: run 48286221505. The Android job in that run used the released 0.4.0 APK, because 0.5.0 was not released yet.
 - In run 48286221505 the iOS Simulator refused to open the page five times and opened it on the sixth try; the screenshot shows the page in Safari. The step did not check this itself, so a run where Safari never opened would also have been green. It now fails unless Safari reports the page opened.
+- 0.5.0 shipped: pull request #6 squashed to `16a9a6a`, tag v0.5.0. Tests on both systems, 53 tests: run 48295226490. Phone page: run 48295226376. Release with the Windows and Mac downloads, the APK and `SHA256SUMS.txt`: run 48295271961. Field checks on main: run 48296453898, nine jobs green and Android 8 of 10 for the reason in Round 6; Android again on the same APK: run 48297894398, 10 of 10. Run 48286221505 on the branch is shown as cancelled although every job reported its result: I started another run on the same branch while its last job was closing down, and a second run on a branch cancels the first.
+- 0.5.1: pull request #7 (branch `after-0.5.0`). Speech and end-of-a-clip checks on the branch: run 48301729856 (25 of 26, the fault described in Round 6) and run 48303465489 (27 of 27). The runs after the release (tests, release, phone page, field checks on main) are in the Actions tab; their numbers are in the pull request's last comment.
 
 Not done: no Product Hunt or other launch post, no demo video.
 
 ## Stop
 
-Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 6.88 (mean of three council runs on v5), under the rubric's 9.0, and the queue is not empty; see Handoff.
+Stopped: needs Juwen for his own a6400 card. Everything that automation could reach was run; the score is 6.88 (mean of three council runs on v5), under the rubric's 9.0, and the queue is not empty; see Handoff. 0.5.1 was not put before the council: it changes no screen, so the score is still the one given to v5.
 
 ## Handoff
 
@@ -214,5 +230,6 @@ Open items, in the order I would do them:
 6. A person listens to the sound while scrubbing and looks at the three title designs next to a hand-made piece. Both are in the app and checked by automation; nobody has judged them.
 7. Bring over the work that exists only on Juwen's MacBook Pro (a branch made on 8 Dec from the old private history, never pushed): iPhone 15 Pro footage (HDR tone-down, Apple Log, rotation, variable frame rate, place tags stripped), speech recognition without onnxruntime on an Intel Mac with Python 3.14, Mac title fonts. It has to be rebased onto the public main and looked through for private details first; pushing the branch as it is would put the old private history into the public repo. Until then the public download may not install speech recognition on that Mac.
 8. The cut planner is a set of rules, not a language model. A model-backed planner is a possible later step, not a promise.
+9. Words nobody said: check the two guards on other voices, languages and noisy sound, and on a clip that really ends in a made-up run (it came up once in six runs and has not been caught live). A wrong ending Whisper is sure of still gets through.
 
-Things to know: the judges read evidence sheets and screenshots, not the running app. S-Log2 was checked on one a7S II clip, not on an a6400. The careful speech settings work but were not better on the one clear recording tried. The Windows and Mac downloads need Python installed. The Android signing key is kept outside the repo on Juwen's own disk (`E:\Sunting\keys`); losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
+Things to know: the judges read evidence sheets and screenshots, not the running app. S-Log2 was checked on one a7S II clip, not on an a6400. The careful speech settings work but were not better on the one clear recording tried; the word count of the quick setting moved between 153 and 164 from run to run, and the extra words were made up. The Windows and Mac downloads need Python installed. The Android signing key is kept outside the repo on Juwen's own disk (`E:\Sunting\keys`); losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
