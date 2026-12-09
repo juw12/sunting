@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.3 - 2026-12-09
+
+A short made-up ending is left out.
+
+- Speech: the field run on the released 0.5.2 (run 48327754701) heard "used in research, and that's what you can do." at the end of the 60 s talk with the quick setting. The talk goes on "research, or understanding data". The six made-up words were written into 0.44 s and the recognition gave them a probability of 0.00 to 0.44. 0.5.2 left out only the last one ("do."): the rule for fast words needs seven in a row and the rule for the last word looks at the last 0.35 s. Now the last words of a recording are left out when there are three or more of them, every one is unsure (under 0.5), they end within a second of the end of the recording and they are written faster than anyone talks. They are kept in the clip's analysis file under `unsaid`.
+- The field check had passed with that fault in it (10 of 10). It held the ends of the twelve cuts against a longer cut, but not the ends of the two whole-talk runs, which are other sound files. It now does both. On the 0.5.2 result the new check finds five words at the end that are not said. The speech result now also keeps the last four captions, and the job prints which processor it ran on, because the same talk comes out differently on different machines.
+- The new rule was run over the last words of 96 cuts written down by four earlier field runs: it removes nothing there. Two new tests use the words of the faulty run; 62 tests.
+- Limits: whether one of the five words was drawn as a caption in that run was not recorded (the result kept the first twelve captions only). The rule has one real ending behind it. A made-up ending that the recognition is sure of, one of only one or two words that ends more than 0.35 s before the end, or one that is given enough time is still not caught. All of this was measured on one English talk.
+
 ## 0.5.2 - 2026-12-09
 
 Pieces of one clip are not put back to back.
