@@ -185,6 +185,17 @@ v5 scores lower than v4 on the absolute scale: 6.73, 6.90 and 7.00 on three runs
 - Checked: 58 unit tests in CI on Windows and macOS (5 new ones, two of them built on the words and times of the field run); speech 10 of 10 with both settings on the new code (153 and 154 words); security audit clean.
 - Still wrong or missing after this round: a wrong ending that Whisper is sure of, or fewer than seven squeezed words away from the end, is not caught; a real unsure word right at the end is lost; one English talk; the first guard never fired on a real case. Juwen's own a6400 clips, YouTube, and a person on the devices are as before.
 
+### Round 7 - a whole card (0.5.2)
+
+- Why: the judges' doubt on C1 was that the order of the edit, the weak shots and the retakes were shown by unit tests only, and the eight-clip run was from 0.2.0. So a new field check (`scripts/field.py card`, job `card` in `field.yml`) builds a card on a runner from real material: a public-domain talk in two clips (the second half said again in the second clip), three a6400 S-Log3 sample files, two shots spoiled on purpose (blur, darken).
+- First run 48321117930 (21 of 25): three failures were the check's own. It named the second take C0002.MP4 and the camera file of that name overwrote it; and it listened 0.8 s from the last caption of a cut, past the end of the cut. Both fixed in the check. Not app faults.
+- Run 48322999635 on the released planner (25 of 26): the failure is real. Four joins of two pieces of one clip in a row (b6-b7-b8 the same traffic light, b10-b11, b16-b17). I looked at the contact sheet of that run: three traffic lights side by side. Ninth fault.
+- Fix: `planner.untangle` moves a plain shot of the same day between two pieces of one clip (nearest shot that lowers the count; hooks, closing shots, titled shots, talk and cards never move). Two new unit tests (60 in all), the first with the order the field run gave.
+- Run 48324191634 on the branch: 26 of 26. No join left. 974 frames planned and in the file, sound 38.96 s = picture 38.96 s, sound under eight captions 0.00 s off (1 ms steps), likeness 0.67 to 0.81.
+- Assumed: a jump between two pieces of one clip is worse than shots out of shooting order inside one day. No person judged that. Shots never move to another day.
+- Not shown by this check: a retake said in other words (the second take is the same sound), a shot spoiled by a camera (the two were made with filters), more than one talk, a card of many days.
+- Footage artifacts of the three runs deleted. The contact sheet downloaded to this PC was deleted after one look.
+
 ## Security
 
 `secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree and on the 0.5.1 tree. `secure.py settings`: ok.

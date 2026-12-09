@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.5.2",
+    "date": "2026-12-09",
+    "title": "Pieces of one clip are not put back to back",
+    "items": [
+      "Planner: on a card with few shots the edit put pieces of the same clip one after the other. A field run on a6400 sample files showed the same traffic light three times in a row, and four such joins in a 39 s video. It looks like a jump. Where another shot of the same day can go between two pieces of one clip, the planner now puts it there. Only the plain shots between the talk change places. The opening shots, the closing shot, a shot that carries a title, the talk and the cards stay where they are.",
+      "New field check, a whole card: a real talk in two clips (the second half said again in a second clip, as a second take), three a6400 camera files as shots, and two shots spoiled on purpose (one out of focus, one far too dark). It checks the order of the edit (three shots, the DAY card, talk with shots between the lines, one closing shot), that the spoiled shots are left out and not offered as a swap, that the lines said again come from the second take only, the frame count, the length of the sound, and, on the finished video, that the sound under each caption is the sound of that caption's words.",
+      "Result on the branch: 26 of 26 (run 48324191634). The released 0.5.1 gave 25 of 26 on the same check (run 48322999635); the one that failed is the fault above.",
+      "Limits: shots of one day are no longer always in the order they were shot. Two pieces of one clip can still meet when no other plain shot of that day is left to go between them. The second take in the check is the same sound cut again, the easiest kind of retake. The two spoiled shots were made with a blur and a darkening filter, not by a camera."
+    ]
+  },
+  {
     "version": "0.5.1",
     "date": "2026-12-09",
     "title": "No captions for words nobody said",
