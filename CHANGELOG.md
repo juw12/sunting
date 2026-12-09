@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 - 2026-12-09
+
+Scrub with the look and the sound, a style match that is checked.
+
+- Review Board: the frame slider can show each frame with its look, cropped and graded as the export will show it, and not only the camera's own picture. Press look next to the slider. The graded stretch is made on the first ask and kept until the cut or the look changes; one step of the slider is one frame of it.
+- Review Board: the slider plays a short piece of the sound, about a tenth of a second, at each frame it stops on, so a cut can be placed on a word or a beat. Press sound to turn it off.
+- Style Lab: Match my footage now compares nine numbers, not five. Added: brightness, warm highlights over cool shadows, corners against the middle, and colour apart from the tint. The matching moves exposure, split toning and the vignette as well as contrast, colour and warmth. A style learned before 0.4.0 keeps its five numbers and still works.
+- Style Lab: frames of your own footage with the style on are shown under the frames of the reference, so the match can be judged by eye and not only by its score.
+- Style Lab: the match is now checked by a round trip. A known look is put on real clips, learned back from that video alone, matched, and the result compared with the known look picture by picture (Delta E, where about 2 is just visible). This showed that the matching in 0.3.1 could leave the picture further from the look than no look at all: 10.66 against 5.94 on real 4K clips. Two causes were found and fixed. Five numbers left exposure and split toning unmatched, and film grain was read as colour that no slider could remove, so the matching drained the real colour (the saturation slider went to 0.08 for a true 0.85 on S-Log3 clips). Grain is now left off and frames are averaged while colour is measured. After the fixes the same clips come back at 2.15 (warm and faded) and 2.07 (cool and hard); a6400 S-Log3 clips at 3.29 and 4.23, HLG clips at 2.57 and 2.56.
+- The round trip is the best case: the same footage, and a look made with these same sliders. A real reference is other footage graded in another tool and will come back less well.
+
 ## 0.3.1 - 2026-12-09
 
 Scrub to a frame, choose how carefully speech is heard, S-Log2 from older bodies.

@@ -338,6 +338,10 @@ def test_style_match_scores_numbers_and_tuning_never_makes_it_worse(project):
     assert before["clips"] == [clip["id"] for clip in clips]  # the frames shown under the reference are these clips
     with pytest.raises(ValueError):
         style.match(style.get_style("founder-pov"), project["clips"])
+    # grain is a texture, not a colour: it is left off while colour is measured, or its specks read as saturation
+    grainy, quiet = style.get_style("founder-pov"), style.get_style("founder-pov")
+    grainy["grade"]["grain"], quiet["grade"]["grain"] = 0.6, 0
+    assert style.own_numbers(grainy, clips[:1]) == style.own_numbers(quiet, clips[:1]) and grainy["grade"]["grain"] == 0.6
     # a style learned before 0.4.0 has five numbers, not nine; it is still scored and matched
     older = dict(learned, measured={key: reference[key] for key in ("contrast", "saturation", "warmth", "black", "white")})
     assert set(style.match(older, project["clips"])["reference"]) == set(older["measured"])
