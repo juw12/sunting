@@ -923,6 +923,60 @@ def test_a_guessed_last_word_does_not_reach_the_transcript(tmp_path, monkeypatch
     assert result["unsaid"] == []
 
 
+# What the field run on the released 0.5.2 heard at the end of the 60 s talk with the quick setting (run 48327754701):
+# start, end, word, Whisper's own probability. The talk goes on "research, or understanding data", so the last
+# six words are made up. 0.5.2 left out "do." only.
+ENDS_MADE_UP = [(58.49, 58.73, "used", 1.0), (58.73, 58.81, "in", 0.99), (58.81, 59.31, "research,", 1.0),
+                (59.31, 59.31, "and", 0.0), (59.31, 59.31, "that's", 0.27), (59.31, 59.35, "what", 0.07),
+                (59.35, 59.35, "you", 0.14), (59.35, 59.51, "can", 0.04), (59.51, 59.75, "do.", 0.44)]
+
+
+def test_a_short_made_up_ending_is_left_out():
+    words = sure(ENDS_MADE_UP)
+    assert analyze.made_up_ending(words, 60.007, "en") == 6
+    # the two older checks did not see it: fewer than seven fast words, and only the last one is in the last 0.35 s
+    assert not any(analyze.unsayable(words, "en")) and analyze.cut_off(words, 60.007) == 1
+    # sure words are kept however fast they are written
+    assert analyze.made_up_ending([dict(word, p=0.9) for word in words], 60.007, "en") == 0
+    # unsure words that there is time to say are kept
+    slow = sure([(58.81, 59.31, "research,", 1.0), (59.31, 59.5, "or", 0.3), (59.5, 59.8, "under", 0.2), (59.8, 60.0, "stand", 0.4)])
+    assert analyze.made_up_ending(slow, 60.007, "en") == 0
+    # two unsure fast words are kept: "you know" is said that fast
+    pair = sure([(58.81, 59.31, "research,", 1.0), (59.5, 59.6, "you", 0.3), (59.6, 59.72, "know", 0.2)])
+    assert analyze.made_up_ending(pair, 60.007, "en") == 0
+    # the same words followed by two seconds of silence are not the end of the recording
+    assert analyze.made_up_ending(words, 62.0, "en") == 0
+    # a slow unsure word before the fast ones stays
+    before = sure([(57.0, 57.6, "maybe", 0.3), (57.6, 58.4, "later", 0.4)]) + words[3:]
+    assert analyze.made_up_ending(before, 60.007, "en") == 6
+    assert analyze.made_up_ending([], 5.0) == 0
+
+
+def test_a_short_made_up_ending_does_not_reach_the_transcript(tmp_path, monkeypatch):
+    import wave
+    from types import SimpleNamespace
+
+    heard = sure([(s - 58.0, e - 58.0, w, p) for s, e, w, p in ENDS_MADE_UP])
+
+    class Model:
+        def transcribe(self, audio, **options):
+            words = [SimpleNamespace(start=w["s"], end=w["e"], word=" " + w["w"], probability=w["p"]) for w in heard]
+            return [SimpleNamespace(words=words)], SimpleNamespace(language="en")
+
+    monkeypatch.setattr(analyze, "whisper_model", lambda size: Model())
+    wav = tmp_path / "talk.wav"
+    with wave.open(str(wav), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x00\x00" * 32112)  # 2.007 s: the recording stops a quarter of a second after "do."
+    result = analyze.transcribe(str(wav), "base")
+    said = " ".join(segment["text"] for segment in result["segments"])
+    assert said.endswith("used in research,") and "what you can" not in said
+    assert [word["w"] for word in result["unsaid"]] == ["and", "that's", "what", "you", "can", "do."]
+    assert result["cut_off"] == []
+
+
 # ---------- pieces of one clip are not put back to back
 def shot_beat(clip: str, role: str = "broll", **more) -> dict:
     return {"type": "broll", "clip": clip, "role": role, **more}

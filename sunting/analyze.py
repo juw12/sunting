@@ -156,17 +156,20 @@ def transcribe(wav: str, size: str, language: str | None = None) -> dict | None:
     squeezed = unsayable(words, info.language)
     said = [word for word, bad in zip(words, squeezed) if not bad]
     unsaid = [word for word, bad in zip(words, squeezed) if bad]
+    ending = made_up_ending(said, length, info.language)
+    if ending:
+        said, unsaid = said[:-ending], unsaid + said[-ending:]
     if unsaid:
         print(f"whisper: left out {len(unsaid)} words written faster than anyone can say them: "
               + " ".join(word["w"] for word in unsaid)[:160], flush=True)
     stopped = cut_off(said, length)
     if stopped:
-        said, ending = said[:-stopped], said[-stopped:]
+        said, guessed = said[:-stopped], said[-stopped:]
         print(f"whisper: left out {stopped} unsure word(s) that the end of the recording cuts: "
-              + " ".join(word["w"] for word in ending)[:160], flush=True)
+              + " ".join(word["w"] for word in guessed)[:160], flush=True)
     else:
-        ending = []
-    return {"language": info.language, "segments": sentences(said), "unsaid": unsaid, "cut_off": ending}
+        guessed = []
+    return {"language": info.language, "segments": sentences(said), "unsaid": unsaid, "cut_off": guessed}
 
 
 # Whisper can go on writing when the sound stops in the middle of a word. The words it makes up have to
@@ -191,6 +194,33 @@ def unsayable(words: list[dict], language: str | None = None) -> list[bool]:
         if run[-1]["e"] - run[0]["s"] < SAYABLE_RUN / rate and all(word["e"] - word["s"] < 2 / rate for word in run):
             marked[first : last + 1] = [True] * SAYABLE_RUN
     return marked
+
+
+# A made-up ending can be shorter than seven words. A field run heard "used in research, and that's what
+# you can do." where the talk goes on "research, or understanding data": six words in 0.44 s, and Whisper
+# gave them 0.00 to 0.44. At the very end of a recording both signs are asked for together, so three words
+# are enough: the last words, every one of them under 0.5, ending within a second of the end of the
+# recording and written faster than anyone talks. Sure words are kept however fast, and so are unsure
+# words there is time to say.
+ENDING_RUN = 3
+ENDING_GAP = 1.0
+
+
+def made_up_ending(words: list[dict], length: float, language: str | None = None) -> int:
+    """How many words at the end are unsure and written faster than anyone can say them."""
+    rate = SAYABLE_RATE_UNSPACED if (language or "") in UNSPACED else SAYABLE_RATE
+    unsure = 0
+    for word in reversed(words):
+        if word.get("p", 1.0) >= CUT_OFF_SURE:
+            break
+        unsure += 1
+    if unsure < ENDING_RUN or length - words[-1]["e"] >= ENDING_GAP:
+        return 0
+    # the longest ending that is too fast: a slow unsure word before it stays
+    for count in range(unsure, ENDING_RUN - 1, -1):
+        if words[-1]["e"] - words[-count]["s"] < count / rate:
+            return count
+    return 0
 
 
 # When a recording stops in the middle of a word, Whisper guesses the word from the piece it has, and is
