@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -69,6 +70,31 @@ def read_sidecar(path: Path) -> dict:
     return found
 
 
+# The 16-byte labels a Sony camera writes after tag 0x3210 in its timed data track. Only labels read off real files are listed.
+RTMD_GAMMA = {
+    bytes.fromhex("060e2b34040101060e06040101010508"): "s-log2",  # ILCE-7SM2, picture profile with S-Log2
+}
+
+
+def gamma_from_packet(packet: bytes) -> str:
+    at = packet.find(b"\x32\x10\x00\x10")  # tag 0x3210 (capture gamma), 16 bytes long
+    return RTMD_GAMMA.get(packet[at + 4:at + 20], "") if at >= 0 else ""
+
+
+def realtime_gamma(path: Path) -> str:
+    """Some Sony bodies (an a7S II from 2015, for one) name the camera in the XML but leave the picture profile out.
+
+    It is still in the first packet of the camera's timed data track.
+    """
+    with tempfile.TemporaryDirectory(prefix="sunting-rtmd-") as folder:
+        first = Path(folder) / "first.bin"
+        try:
+            core.ffmpeg(["-i", str(path), "-map", "0:d:0", "-c", "copy", "-frames:d", "1", "-f", "data", str(first)])
+            return gamma_from_packet(first.read_bytes())
+        except (RuntimeError, OSError):  # no data track
+            return ""
+
+
 def transform_for(gamma: str, transfer: str = "") -> str:
     """Which input transform a clip needs before grading."""
     text = (gamma or "").lower()
@@ -95,7 +121,7 @@ def describe(path: Path) -> dict:
     if not info["has_video"]:
         raise ValueError(f"no video stream in {path.name}")
     side = read_sidecar(path)
-    gamma = side.get("gamma", "")
+    gamma = side.get("gamma", "") or (realtime_gamma(path) if side.get("camera") else "")
     return {
         "id": clip_id(path),
         "name": path.name,

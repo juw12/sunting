@@ -81,6 +81,10 @@ with sync_playwright() as play:
     heading = page.locator("main h2").first.inner_text()
     note("footage page counts clips", "8 clips" in heading, heading)
     project_id = page.evaluate("location.hash.slice(1)")
+    listen = page.locator('select[data-key="whisper"]')
+    choices = listen.locator("option").evaluate_all("(options) => options.map((o) => o.value)") if listen.count() else []
+    note("how carefully speech is heard can be chosen", not api("state")["doctor"]["whisper"] or
+         (set(choices) == {"tiny", "base", "small", "medium", "off"} and listen.input_value() == api("project/" + project_id)["whisper"]), choices)
     page.screenshot(path=str(out / "flow-1-footage.png"))
 
     # 3. style lab: pick a look, move a slider, save as mine
@@ -186,6 +190,28 @@ with sync_playwright() as play:
             break
     start = api("project/" + project_id)["edl"]["beats"][0]["in"]
     note("a cut plays in place from its own start", spot[1] >= 2 and spot[0] >= start - 0.05, f"at {spot[0]:.2f} s, cut starts {start} s")
+    # 5b. scrub: every frame of the cut under one slider; the frame shown can become the cut's start
+    board = api("project/" + project_id)
+    cut = board["edl"]["beats"][0]
+    rate = next(clip["fps"] for clip in board["clips"] if clip["id"] == cut["clip"])
+    slider = page.locator("article.beat").nth(0).locator(".scrub input[type=range]")
+    target = int(slider.evaluate("(el) => Number(el.value)")) + 2
+    slider.evaluate("(el, frame) => { el.value = frame; el.dispatchEvent(new Event('input', {bubbles: true})); }", target)
+    shown = [0, True, False, ""]
+    for _ in range(20):
+        page.wait_for_timeout(500)
+        shown = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentTime, v.seeking, v.paused, document.querySelector('article.beat .scrub .at').textContent]; }")
+        if not shown[1] and shown[2]:
+            break
+    exact = abs(shown[0] - (target + 0.5) / rate) < 0.5 / rate
+    note("the slider stops on the exact frame asked for", exact and shown[2] and f"frame {target}" in shown[3], f"{shown[0]:.3f} s, {shown[3]}")
+    page.locator("article.beat").nth(0).get_by_text("Start here").click()
+    page.wait_for_timeout(1300)
+    moved_in = api("project/" + project_id)["edl"]["beats"][0]["in"]
+    page.locator("#undo").click()
+    page.wait_for_timeout(1300)
+    back_in = api("project/" + project_id)["edl"]["beats"][0]["in"]
+    note("the frame shown becomes the cut's start, and Undo takes it back", abs(moved_in - target / rate) < 0.0011 and back_in == cut["in"], f"{cut['in']} -> {moved_in} -> {back_in}")
     page.locator("article.beat").nth(0).locator("button.look").click()
     seen = ["", 0, 0, 0]
     for _ in range(40):  # the cut is made on the first ask, which takes a few seconds on a busy machine

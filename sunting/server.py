@@ -58,7 +58,7 @@ def project_view(project: dict) -> dict:
     return {
         "id": project["id"], "name": project["name"], "footage": project["footage"], "clips": clips,
         "style": project.get("style"), "template": project.get("template"), "params": project.get("params", {}),
-        "edl": edl, "summary": planner.summary(edl) if edl else None,
+        "whisper": project.get("whisper", "base"), "edl": edl, "summary": planner.summary(edl) if edl else None,
         "renders": [dict(r, file=Path(r["path"]).name) for r in project.get("renders", [])],
         "job": job.public() if job else None,
     }
@@ -148,9 +148,21 @@ def pick(kind: str) -> str:
     return done.stdout.strip()
 
 
+LISTEN = ("tiny", "base", "small", "medium", "off")  # how carefully speech is heard; "off" means no captions
+
+
+def listen_choice(data: dict, project: dict | None = None) -> str:
+    """The speech model asked for, else the one this project used last, else base."""
+    asked = clean_text(data.get("whisper"), 10)
+    if asked and asked not in LISTEN:
+        raise ApiError(400, "whisper must be one of: " + ", ".join(LISTEN))
+    return asked or (project or {}).get("whisper") or "base"
+
+
 def prepare(project_id: str, whisper: str, language: str):
     def work(job: core.Job):
         project = core.load_project(project_id)
+        project["whisper"] = whisper
         ingest.ingest(project, StageJob(job, 0.0, 0.55))
         return analyze.analyze(project, StageJob(job, 0.55, 1.0), whisper, language or None)
 
@@ -344,8 +356,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "that folder does not exist")
             if not ingest.scan(folder):
                 raise ApiError(400, "no video files in that folder")
+            listen = listen_choice(data)
             project = ingest.new_project(clean_text(data.get("name"), 60) or Path(folder).name, folder)
-            job = prepare(project["id"], clean_text(data.get("whisper"), 10) or "base", clean_text(data.get("language"), 8))
+            job = prepare(project["id"], listen, clean_text(data.get("language"), 8))
             return self.send_json({"project": project["id"], "job": job.public()})
         if head == "project" and len(parts) == 3:
             return self.project_action(parts[1], parts[2], data)
@@ -445,7 +458,7 @@ class Handler(BaseHTTPRequestHandler):
             core.save_project(project)
             return self.send_json(dict(project_view(project), applied=changed))
         if action == "rescan":
-            job = prepare(project_id, clean_text(data.get("whisper"), 10) or "base", clean_text(data.get("language"), 8))
+            job = prepare(project_id, listen_choice(data, project), clean_text(data.get("language"), 8))
             return self.send_json(job.public())
         if action == "delete":
             import shutil

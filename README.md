@@ -6,10 +6,10 @@ A local AI video editor for Sony a6400 footage. You give it a folder of camera c
 
 ## The five steps in the app
 
-1. **Footage** - point at the folder from the card. Each clip gets a small proxy, a picture score (sharpness, light, shake) and a Whisper transcript. Repeated lines keep only the last take. Soft or dark shots are left out and marked.
+1. **Footage** - point at the folder from the card. Each clip gets a small proxy, a picture score (sharpness, light, shake) and a Whisper transcript. How carefully speech is heard is a choice (quick, careful, most careful, rough, off); the careful settings download a larger model the first time and take longer. Repeated lines keep only the last take. Soft or dark shots are left out and marked.
 2. **Style Lab** - pick a look, move the sliders and see the grade on a frame of your own footage. Save it as your own style, or learn pace and colour from a reference video (a file, or a link through yt-dlp). A learned style is then matched on your own footage: Sunting grades your frames, measures them against the reference, corrects the sliders and shows the reference frames, both sets of numbers and a score out of 100. The reference video is deleted after measuring; the numbers and three small frames are kept.
 3. **Template** - Day X diary, Week recap, Montage or Talking point. Fill in the day number, title and length.
-4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Each cut plays in place, plain or **with look** (cropped and graded as the export will show it). Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
+4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Each cut plays in place, plain or **with look** (cropped and graded as the export will show it), and has a slider that stops on any single frame of the clip; the frame shown can be made the cut's start or end. Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
 5. **Export** - quick preview from the proxies or the final render from the camera files. Titles by the built-in engine, Remotion or HyperFrames. Every render is kept as a version.
 
 ## Start
@@ -47,7 +47,7 @@ It does not understand what is in the picture and it does not write a script. Th
 
 Four built-in looks: Founder POV (default), Clean daily, Night city, Mono documentary. Founder POV is my own reading of the fast founder-diary vlog format (quick hook, day counter card, talk over cutaways, big word-by-word captions). It is a starting point, not a copy of anyone's preset.
 
-Sony picture profiles: the clip's sidecar file (`C0001M01.XML`) says which gamma was used. When only the MP4 was copied off the card, the same data is read from inside the MP4. Rec.709 clips are used as they are. S-Log2, S-Log3 and HLG clips are converted to a normal picture with the published formulas (Sony's S-Log technical summaries, BT.2100 for HLG) and the camera's colour gamut (S-Gamut for S-Log2, S-Gamut3.Cine for S-Log3, BT.2020 for HLG, or what the clip's metadata says), with a soft shoulder so highlights roll off instead of clipping. This is a technical transform, not Sony's own creative LUT; if you want that look, put a `.cube` LUT path in the project (`"lut"`) and it is used instead.
+Sony picture profiles: the clip's sidecar file (`C0001M01.XML`) says which gamma was used. When only the MP4 was copied off the card, the same data is read from inside the MP4. Some older Sony bodies name the camera there but leave the picture profile out; for those the profile is read from the camera's timed data track (seen and tested for S-Log2 from an a7S II). Rec.709 clips are used as they are. S-Log2, S-Log3 and HLG clips are converted to a normal picture with the published formulas (Sony's S-Log technical summaries, BT.2100 for HLG) and the camera's colour gamut (S-Gamut for S-Log2, S-Gamut3.Cine for S-Log3, BT.2020 for HLG, or what the clip's metadata says), with a soft shoulder so highlights roll off instead of clipping. This is a technical transform, not Sony's own creative LUT; if you want that look, put a `.cube` LUT path in the project (`"lut"`) and it is used instead.
 
 ## Title engines
 
@@ -92,6 +92,7 @@ Things the synthetic tests cannot show are run by a separate workflow, [`field.y
 | Check | Result |
 | --- | --- |
 | a6400 S-Log3 (two 4K 25p clips, `ILCE-6400`, PP with S-Log3 and S-Gamut3.Cine) | 19 of 19. Camera and picture profile read from inside the MP4. After the transform the tonal spread went from 104 to 204 and from 124 to 224 (of 255), saturation from 0.05 to 0.17 and from 0.10 to 0.31, under 0.6 % of pixels clipped, none crushed. |
+| S-Log2 (one 4K 24p clip from an a7S II, `ILCE-7SM2`; run on the build computer, not on GitHub) | 11 of 11. Camera read from the XML inside the MP4, picture profile from the camera's timed data track. Tonal spread from 119 to 215, saturation from 0.05 to 0.13, nothing clipped or crushed. |
 | a6400 HLG (two 4K 25p clips, BT.2020) | 15 of 15. Under 0.8 % clipped, at most 2.2 % crushed, middle grey at 53 to 59. |
 | Real speech (60 s of a public-domain NASA talk) | 9 of 9. 155 words heard, every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture. |
 | Learn a style from a link (a Creative Commons film on the Internet Archive) | 4 of 4, and the measured cut count agrees with ffmpeg's own scene detector (138 against 123 over 10 minutes). |
@@ -99,15 +100,15 @@ Things the synthetic tests cannot show are run by a separate workflow, [`field.y
 | iPhone (Safari's engine with an iPhone 14 profile, and Safari in the iOS Simulator) | 11 of 11; the live page opens in Safari on a simulated iPhone 17 Pro. |
 | Android (the released APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
 
-The a6400 clips are sample files other owners shared publicly. They were used for the measurement and not kept; I looked at the before and after frames once and deleted them.
+The a6400 and a7S II clips are sample files other owners shared publicly. They were used for the measurement and not kept; I looked at the before and after frames once and deleted them.
 
-These checks found four faults, all fixed in 0.3.0: a talk cut could start in the middle of a sentence; a soft cut in a reference video was counted as several cuts; a web address in speech was split across caption lines; and on iPhone **Save notes** goes to the share sheet, which the phone test did not expect.
+These checks found five faults. Four were fixed in 0.3.0: a talk cut could start in the middle of a sentence; a soft cut in a reference video was counted as several cuts; a web address in speech was split across caption lines; and on iPhone **Save notes** goes to the share sheet, which the phone test did not expect. The fifth was fixed in 0.3.1: an S-Log2 clip from an older Sony body was not recognised as log and stayed flat.
 
 Still not verified:
 
 - Learning a style from a **YouTube** link. YouTube asked GitHub's machines to sign in (three different player clients tried), and the office network this was built on blocks YouTube. It should work on a home connection; that has not been seen. A downloaded file always works.
 - A physical iPhone, Android phone or Mac in someone's hands. The simulator, emulator and GitHub Mac are the real operating systems, but nobody has held the device.
-- Whisper's `base` model mishears some words (it heard "science.nasa.gov" as "science.nacid.gov" in one run). The app uses `base`; the command line takes `--whisper small` or `medium`, which hear more and are slower.
+- Whisper's `base` model mishears some words (it heard "science.nasa.gov" as "science.nacid.gov" in one run). Since 0.3.1 the app lets you choose a more careful setting (`small` or `medium`, also `--whisper` on the command line); they are slower.
 
 ## Phone version
 
@@ -135,9 +136,9 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 42 tests on synthetic clips, a minute or two
+python -m pytest -q                 # 44 tests on synthetic clips, a minute or two
 python -m sunting serve --no-browser --port 8791
-python tests/ui_flow.py             # walks the whole app in Edge, 33 checks
+python tests/ui_flow.py             # walks the whole app in Edge, 36 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks
 ```
 

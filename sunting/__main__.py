@@ -13,6 +13,7 @@ def edit(args) -> int:
     job = core.QuietJob(echo=True)
     project = ingest.new_project(args.name or args.folder.rstrip("/\\").split("\\")[-1].split("/")[-1], args.folder)
     ingest.ingest(project, job)
+    project["whisper"] = args.whisper
     print(analyze.analyze(project, job, args.whisper, args.language))
     look = style.get_style(args.style)
     template = planner.get_template(args.template)

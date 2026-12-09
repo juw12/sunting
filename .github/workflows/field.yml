@@ -221,6 +221,11 @@ jobs:
           python scripts/field.py speech
           "https://commons.wikimedia.org/wiki/Special:FilePath/How_Can_I_Get_Involved_with_NASA_Science.webm"
           --words nasa,science --out field-out
+      - name: The same talk with the careful setting (the app's "careful, slower" choice)
+        run: >
+          python scripts/field.py speech
+          "https://commons.wikimedia.org/wiki/Special:FilePath/How_Can_I_Get_Involved_with_NASA_Science.webm"
+          --words nasa,science --whisper small --out field-out/careful
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

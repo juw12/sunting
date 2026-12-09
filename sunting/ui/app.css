@@ -36,6 +36,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 17px; height: 17px;
 label { display: block; }
 .field { display: grid; gap: 4px; }
 .field > span { font-size: 13px; color: var(--muted); }
+.listen { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.listen select { width: auto; color: var(--ink); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
 .grow { flex: 1 1 200px; min-width: 0; }
@@ -149,6 +151,9 @@ legend { font: 600 12px var(--font-mono); letter-spacing: 0.08em; text-transform
 .beat .why { font-size: 13px; color: var(--muted); }
 .beat .tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 .beat .tools .gap { width: 8px; }
+.beat .scrub { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.beat .scrub input[type="range"] { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
+.beat .scrub .at { font-size: 12px; min-width: 132px; }
 .beat .edit { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .beat .edit input { min-height: 32px; padding: 4px 8px; font-size: 13px; }
 

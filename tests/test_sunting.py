@@ -6,6 +6,7 @@ import http.client
 import json
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -419,6 +420,53 @@ def test_a_cut_plays_on_the_board_with_its_look(site, planned):
     card = next((item for item in planned["edl"]["beats"] if item["type"] == "card"), None)
     for wrong in ([card["id"]] if card else []) + ["nope"]:
         assert ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": wrong})[0].status == 404
+
+
+def test_the_listening_choice_is_checked_and_remembered(site, planned, monkeypatch):
+    project_id = planned["id"]
+    assert server.listen_choice({}) == "base"
+    assert server.listen_choice({}, {"whisper": "small"}) == "small"
+    assert server.listen_choice({"whisper": "off"}, {"whisper": "small"}) == "off"
+    assert ask(site, "POST", f"/api/project/{project_id}/rescan", body={"whisper": "enormous"})[0].status == 400
+    heard = []
+
+    def listen(project, job, whisper, language):
+        heard.append(whisper)
+        core.save_project(project)
+        return {}
+
+    monkeypatch.setattr(server.ingest, "ingest", lambda project, job: None)
+    monkeypatch.setattr(server.analyze, "analyze", listen)
+
+    def rescan(body):
+        reply, payload = ask(site, "POST", f"/api/project/{project_id}/rescan", body=body)
+        assert reply.status == 200, payload
+        job = core.JOBS[json.loads(payload)["id"]]
+        for _ in range(200):
+            if job.status != "running":
+                break
+            time.sleep(0.05)
+        assert job.status == "done", job.error
+
+    rescan({"whisper": "small"})
+    assert json.loads(ask(site, "GET", f"/api/project/{project_id}")[1])["whisper"] == "small"
+    rescan({})  # reading the folder again keeps the choice
+    rescan({"whisper": "base"})
+    assert heard == ["small", "small", "base"]
+    assert core.load_project(project_id)["whisper"] == "base"
+
+
+def test_picture_profile_is_read_from_the_timed_data_when_the_xml_leaves_it_out(project):
+    # the start of the first timed-data packet of a real ILCE-7SM2 S-Log2 clip, up to and past tag 0x3210
+    packet = bytes.fromhex("001c010000cf0315f001001000000923000400180000000000000000") + bytes(100) \
+        + bytes.fromhex("32100010" "060e2b34040101060e06040101010508") + bytes(40)
+    assert ingest.gamma_from_packet(packet) == "s-log2"
+    assert ingest.transform_for(ingest.gamma_from_packet(packet)) == "slog2"
+    # a label that was never seen on a real file is not guessed at
+    assert ingest.gamma_from_packet(bytes.fromhex("32100010" "060e2b340401010d0401010101080000")) == ""
+    assert ingest.gamma_from_packet(b"") == ""
+    # a clip with no timed data track: nothing found, no error
+    assert ingest.realtime_gamma(Path(project["clips"][0]["path"])) == ""
 
 
 def test_phone_page_is_a_complete_installable_web_app():

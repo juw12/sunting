@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.3.1",
+    "date": "2026-12-09",
+    "title": "Scrub to a frame, choose how carefully speech is heard, S-Log2 from older bodies",
+    "items": [
+      "Review Board: every cut has a slider that stops on any single frame of the clip, from one second before the cut to one second after it, with one-frame step buttons. Start here and End here move the cut's edge to the frame shown. Before this a cut could only be played from its start.",
+      "Footage: how carefully speech is heard can now be chosen in the app (quick, careful, most careful, rough, or off), when you start a project and later on the Footage page. Before this only the command line could change it. The project remembers the choice, and reading the folder again keeps it. Asked for because the quick model misheard a web address in a field check.",
+      "Colour: some older Sony bodies name the camera inside the MP4 but leave the picture profile out, so an S-Log2 clip was treated as a normal one and stayed flat and grey. The profile is now also read from the camera's timed data track. Found with a real S-Log2 clip from an a7S II; after the fix its tonal spread went from 119 to 215 of 255 with nothing clipped or crushed."
+    ]
+  },
+  {
     "version": "0.3.0",
     "date": "2026-12-09",
     "title": "Exact Sony colour, whole sentences, field checks",

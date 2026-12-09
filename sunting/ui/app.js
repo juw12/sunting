@@ -19,7 +19,7 @@ const FONTS = ["Bahnschrift", "Segoe UI", "Arial", "Georgia", "Impact", "Consola
 
 const S = {
   boot: null, project: null, step: "footage", look: null, lookDirty: false, frameClip: null, job: null, toast: "",
-  news: false, pick: null, engine: "builtin", mode: "preview", form: { name: "", footage: "" }, params: {}, learn: { source: "", name: "" },
+  news: false, pick: null, engine: "builtin", mode: "preview", form: { name: "", footage: "", whisper: "base" }, params: {}, learn: { source: "", name: "" },
   stills: { before: "", after: "" }, saveTimer: 0, stillTimer: 0, toastTimer: 0, playing: null,
   undo: [], redo: [], lastBeats: null, match: null, phone: null,
 };
@@ -181,7 +181,7 @@ function viewStart() {
   const doctor = S.boot.doctor;
   const start = guard(async () => {
     if (!S.form.footage.trim()) throw new Error("Choose the folder with your clips first.");
-    const made = await api("project", { name: S.form.name, footage: S.form.footage });
+    const made = await api("project", { name: S.form.name, footage: S.form.footage, whisper: S.form.whisper });
     await track(made.job);
     await refresh();
     await openProject(made.project, "footage");
@@ -215,6 +215,8 @@ function viewStart() {
             h("button", { onclick: browse }, "Choose…"))),
         h("label", { class: "field" }, h("span", {}, "Project name (optional)"),
           h("input", { type: "text", "data-key": "name", value: S.form.name, placeholder: "Day 12", oninput: (e) => { S.form.name = e.target.value; } })),
+        doctor.whisper ? h("label", { class: "field" }, h("span", {}, "Listening to speech"),
+          listenSelect(S.form.whisper, (value) => { S.form.whisper = value; })) : null,
         h("div", { class: "row" },
           h("button", { class: "primary", disabled: Boolean(S.job) || !doctor.ready, onclick: start }, "Read my footage"),
           h("button", { class: "ghost", disabled: Boolean(S.job) || !doctor.ready, onclick: sample }, "Try with sample clips")))),
@@ -233,6 +235,12 @@ function viewStart() {
 }
 
 // ---------- footage
+const LISTEN = [["base", "quick"], ["small", "careful, slower"], ["medium", "most careful, slowest"], ["tiny", "rough, fastest"], ["off", "off, no captions"]];
+function listenSelect(current, pick, disabled) {
+  return h("select", { "data-key": "whisper", disabled: Boolean(disabled), onchange: (e) => pick(e.target.value) },
+    LISTEN.map(([value, label]) => h("option", { value, selected: value === current }, label)));
+}
+
 function viewFootage() {
   const project = S.project;
   const talk = project.clips.filter((clip) => clip.kind === "talk").length;
@@ -240,8 +248,8 @@ function viewFootage() {
   const total = project.clips.reduce((sum, clip) => sum + clip.duration, 0);
   const camera = project.clips.find((clip) => clip.camera);
   const profiles = [...new Set(project.clips.map((clip) => clip.transform))].join(", ");
-  const rescan = guard(async () => {
-    await track(await api(`project/${project.id}/rescan`, {}));
+  const rescan = guard(async (whisper) => {
+    await track(await api(`project/${project.id}/rescan`, typeof whisper === "string" ? { whisper } : {}));
     await openProject(project.id, "footage");
   });
   return h("div", {},
@@ -250,6 +258,11 @@ function viewFootage() {
         h("p", { class: "muted" }, `${talk} with speech · ${project.clips.length - talk} b-roll · ${weak} left out as soft or dark` +
           (camera ? ` · ${camera.camera}` : "") + ` · colour: ${profiles}`)),
       h("div", { class: "row" },
+        S.boot.doctor.whisper ? h("label", { class: "listen" }, "Speech ",
+          listenSelect(project.whisper, (value) => {
+            if (value !== project.whisper && confirm("Listen to every clip again with this setting? Captions and spoken lines are replaced.")) rescan(value);
+            else draw();
+          }, Boolean(S.job))) : null,
         h("button", { class: "ghost", disabled: Boolean(S.job), onclick: rescan }, "Read the folder again"),
         h("button", { class: "primary", onclick: guard(() => go("style")) }, "Next: Style Lab"))),
     h("div", { class: "clips" }, project.clips.map((clip) => h("article", { class: "clip" + (clip.weak ? " weak" : "") },
@@ -601,6 +614,50 @@ async function playLook(video, beat, button) {
     button.textContent = "with look";
   }
 }
+function scrubRow(video, beat, clip, index) {
+  // every frame of the cut, and one second either side, under one slider; the frame shown can become the new start or end
+  const fps = clip.fps || S.project.edl.fps || 25;
+  const first = Math.round(Math.max(0, beat.in - 1) * fps);
+  const last = Math.max(first + 1, Math.floor(Math.min(clip.duration, beat.out + 1) * fps) - 1);
+  const label = (frame) => `${(frame / fps).toFixed(2)} s · frame ${frame}`;
+  const readout = h("span", { class: "mono muted at" }, label(Math.round(beat.in * fps)));
+  const slider = h("input", { type: "range", min: first, max: last, step: 1, value: Math.round(beat.in * fps), "aria-label": `Scrub cut ${index + 1}`,
+    "data-key": `${beat.id}.scrub`, oninput: () => show(Number(slider.value)) });
+  const show = (frame) => {
+    if (S.playing) S.playing.pause();
+    video.pause();
+    if (video.dataset.look) {
+      delete video.dataset.look;
+      video.classList.remove("look");
+      video.src = media("proxies", beat.clip + ".mp4");
+    } else if (video.dataset.src) {
+      video.src = video.dataset.src;
+      video.removeAttribute("data-src");
+    }
+    video.muted = true;
+    video.currentTime = (frame + 0.5) / fps;  // the middle of the frame, so rounding never shows its neighbour
+    readout.textContent = label(frame);
+  };
+  const step = (by) => () => {
+    slider.value = Math.max(first, Math.min(last, Number(slider.value) + by));
+    show(Number(slider.value));
+  };
+  const cutHere = (edge) => () => {
+    const frame = Number(slider.value);
+    const at = Math.round((edge === "in" ? frame : frame + 1) / fps * 1000) / 1000;  // the end is after the frame shown
+    if (edge === "in" && at > beat.out - 0.3) return say("The cut would be shorter than 0.3 s.");
+    if (edge === "out" && at < beat.in + 0.3) return say("The cut would be shorter than 0.3 s.");
+    beat[edge] = Math.max(0, Math.min(clip.duration, at));
+    changed();
+  };
+  return h("div", { class: "scrub" },
+    h("button", { class: "small", title: "One frame back", "aria-label": "One frame back", onclick: step(-1) }, "‹"),
+    slider,
+    h("button", { class: "small", title: "One frame on", "aria-label": "One frame on", onclick: step(1) }, "›"),
+    readout,
+    h("button", { class: "small", title: "Start the cut on the frame shown", onclick: cutHere("in") }, "Start here"),
+    h("button", { class: "small", title: "End the cut after the frame shown", onclick: cutHere("out") }, "End here"));
+}
 function watchPictures() {
   const waiting = root.querySelectorAll("video[data-src]");
   if (!waiting.length) return;
@@ -642,6 +699,7 @@ function beatCard(beat, index, at) {
   const text = (holder, key, placeholder, label) => h("input", { type: "text", value: holder[key] || "", placeholder, "aria-label": label,
     "data-key": `${beat.id}.${label}`, onchange: (event) => { holder[key] = event.target.value; changed(); } });
   let picture;
+  let scrub = null;
   if (beat.type === "card") {
     picture = h("div", { class: "pic card" }, beat.text);
   } else {
@@ -650,6 +708,7 @@ function beatCard(beat, index, at) {
     picture = h("div", { class: "pic" }, video, h("button", { title: "Play this cut", "aria-label": `Play cut ${index + 1}`, onclick: () => playCut(video, beat) }, "play"),
       h("button", { class: "look", title: "Play this cut as the export will show it: cropped and graded", "aria-label": `Play cut ${index + 1} with its look`,
         onclick: (event) => playLook(video, beat, event.currentTarget) }, "with look"));
+    scrub = scrubRow(video, beat, clip, index);
   }
   const edits = [];
   if (beat.type === "card") {
@@ -684,7 +743,8 @@ function beatCard(beat, index, at) {
           h("button", { class: "small", title: "Start 0.2 s later (Shift+click: one frame)", onclick: trim("in", 1) }, "⇤ −"),
           h("button", { class: "small", title: "End 0.2 s earlier (Shift+click: one frame)", onclick: trim("out", -1) }, "− ⇥"),
           h("button", { class: "small", title: "End 0.2 s later (Shift+click: one frame)", onclick: trim("out", 1) }, "+ ⇥")] : null,
-        beat.alts && beat.alts.length ? h("button", { class: "small", title: "Try the next best shot here", onclick: swap }, "Swap shot") : null)));
+        beat.alts && beat.alts.length ? h("button", { class: "small", title: "Try the next best shot here", onclick: swap }, "Swap shot") : null),
+      scrub));
 }
 function viewBoard() {
   const edl = S.project.edl;
