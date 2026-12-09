@@ -9,7 +9,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (30), the UI walk-through in Edge (32 checks), the phone page walk-through (11 checks)
+- [x] Tests (31), the UI walk-through in Edge (32 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
@@ -45,6 +45,12 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed: the old private release v0.1.0 is removed; v0.2.0 is the first public release.
 - Assumed: the UI check "a cut plays in place" waits up to 10 s for the clip to load instead of a fixed 1.5 s. Same assertion; the fixed wait failed on a machine at full load.
 - Assumed: keep-best between v2 and v3 is decided by the head-to-head vote, because the two absolute scores come from evidence sheets of different candour (see Scores).
+- Assumed: the Android app targets Android 8 and newer (Capacitor 9, minSdk 26). Older phones can use the phone page in a browser.
+- Assumed: on a Mac, titles need Homebrew `ffmpeg-full` (the plain `ffmpeg` formula has no libass). `doctor` says so when titles cannot be drawn.
+- Assumed: the phone page button reads "Keep" where the desktop board reads "Good"; both write the same mark.
+- Assumed: the sample review file on the phone page ships with no marks, so a first-time visitor starts from a clean list.
+- Assumed: the Dependabot pull request that bumps nine GitHub Actions (#4) stays open. Its tests pass on both systems, but pull-request checks do not run the release or phone-page workflows, so it should be merged together with the next release.
+- Assumed: the portfolio card and the landing page show the Review Board of the made-up sample project, not real footage.
 
 ## Rubric
 
@@ -102,4 +108,35 @@ v3 scores lower than v2 on the absolute scale (6.59 mean of two runs against 7.2
 
 ## Ship
 
-Filled in after the push; see the section at the end of this file.
+Done on 2026-12-09, each line checked after the push:
+
+- Repo: https://github.com/juw12/sunting is public. History was squashed before going public (`a7e40c6` Sunting 0.2.0, `56f9122` Mac ffmpeg-full and Capacitor 9, `71ab1f1` Dependabot config). The old private history is kept only in a local backup.
+- Tests in CI: 31 tests pass on windows-latest and macos-latest (release run 48213553434).
+- Release v0.2.0 holds `Sunting-Windows.zip`, `Sunting-macOS.zip`, `Sunting-android.apk` and `SHA256SUMS.txt`.
+- Phone page: https://juw12.github.io/sunting/ answers 200, installs to the home screen, opens the sample file.
+- Four-versions gate (`platforms.py`): pass. All four are published and named in the README; none was run on a second machine.
+- Repo settings (`secure.py settings`): secret scanning, push protection, private vulnerability reporting and the main-branch rule (no force-push, no delete) are on. Dependabot alerts: 0 open.
+- Profile README (juw12/juw12): Sunting listed under "Creator tools, media and research" (commit `a38d255`). The profile's own Featured check fails for a reason that has nothing to do with Sunting (it wants Talos swapped in for Twin).
+- Portfolio: card art `91badc2` (juw12/portfolio), catalogue entry `9ddfbde` (juw12/projects), one sync-cards run (48215769196) succeeded; the card is on https://juwenlie.pages.dev/. That run opens a Substack draft issue as it always does.
+- Landing page: https://juw12.github.io/p/sunting/ is live (commit `df79a18` in juw12/juw12.github.io), design and page gates pass.
+- Local copy for daily use: `E:\Projects\sunting`, started from the desktop shortcut.
+
+Not done: no Product Hunt or other launch post, no demo video.
+
+## Stop
+
+Stopped: all done that can be done without Juwen's own footage, a Mac and a phone. The queue is not empty; see Handoff.
+
+## Handoff
+
+Open items, in the order I would do them:
+
+1. Run Juwen's own a6400 clips with speech through the whole pipeline. The real files used so far were Sony a6100 4K samples with no speech, so the Whisper path has only been checked on made-up clips.
+2. Real S-Log2, S-Log3 and HLG footage. The colour transforms are approximations and have not met real log footage.
+3. Learn a style from a YouTube link. YouTube is blocked on the network this was built on; the same code works on a link that is reachable.
+4. Open the app on a real Mac, install the APK on a real Android phone and add the phone page to an iPhone home screen. CI ran the Mac tests (and found the missing libass), but nobody has used the app there.
+5. Graded per-cut playback on the board, and richer Remotion and HyperFrames title designs.
+6. Merge Dependabot pull request #4 together with the next release.
+7. The cut planner is a set of rules, not a language model. A model-backed planner is a possible next step, not a promise.
+
+Things to know: the absolute council score went down from 7.20 (v2) to 6.59 (v3) because the v3 evidence sheet is more candid, while all three judges picked v3 head to head. The judges read evidence sheets and screenshots, not the running app. The Android signing key is kept outside the repo on Juwen's own disk; losing it means future APKs cannot update the installed one. The squashed-away private commits may stay reachable on GitHub by their full hash until GitHub cleans them up.
