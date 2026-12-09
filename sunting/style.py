@@ -233,15 +233,13 @@ def picture_numbers(small: np.ndarray) -> dict:
                               picture[-edge_y:, :edge_x].ravel(), picture[-edge_y:, -edge_x:].ravel()])
     centre = picture[tall * 3 // 10 : tall * 7 // 10, wide * 3 // 10 : wide * 7 // 10]
     # How far the colours stand apart once the tint is taken away. A tint (warmth, warm highlights over cool
-    # shadows) moves every pixel of one brightness the same way, so the part of the colour that follows
-    # brightness is fitted and removed; what is left is what the saturation slider scales.
+    # shadows) moves every pixel of one brightness the same way, so pixels are sorted into sixteen steps of
+    # brightness and each step's own average colour is removed; what is left is what the saturation slider scales.
     lab = cv2.cvtColor(np.ascontiguousarray(rgb[top : height - bottom, :, ::-1]), cv2.COLOR_BGR2Lab).reshape(-1, 3)
-    apart = 0.0
-    if lab[:, 0].std() > 1.0:
-        light = lab[:, 0] / 100
-        basis = np.stack([np.ones_like(light), light, light * light], axis=1)
-        left = lab[:, 1:] - basis @ np.linalg.lstsq(basis, lab[:, 1:], rcond=None)[0]
-        apart = float(np.sqrt((left ** 2).sum(axis=1).mean()) / 100)
+    step = np.clip((lab[:, 0] * 0.16).astype(np.int32), 0, 15)
+    counts = np.maximum(np.bincount(step, minlength=16), 1)
+    left = np.stack([lab[:, channel] - (np.bincount(step, weights=lab[:, channel], minlength=16) / counts)[step] for channel in (1, 2)], axis=1)
+    apart = float(np.sqrt((left ** 2).sum(axis=1).mean()) / 100)
     return {
         "black": float(levels[0]),
         "white": float(levels[6]),
@@ -479,7 +477,7 @@ def match(look: dict, clips: list[dict]) -> dict:
     }
 
 
-def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None, rounds: int = 8) -> dict:
+def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None, rounds: int = 8, trail: list | None = None) -> dict:
     """Move the colour sliders until the user's own graded frames measure like the reference.
 
     learn() can only guess the grade from the reference alone. This closes the loop: grade the
@@ -506,6 +504,8 @@ def tune_to_reference(look: dict, clips: list[dict], job: core.Job | None = None
         if score > best_score:
             best, best_score = merged(trial), score
         grade = trial["grade"]
+        if trail is not None:  # each round's sliders and what they measured, for a check that wants to see the path
+            trail.append({"score": score, "yours": yours, "grade": {key: grade[key] for key in ("exposure", "contrast", "saturation", "warmth", "split", "fade", "rolloff", "vignette")}})
         if not grade["mono"]:
             # The plain saturation number rises with any tint, so on quiet footage a warm look drove this slider
             # down while warmth climbed (seen on S-Log3 clips: saturation 0.28 for a true 0.85). Colour apart
@@ -567,7 +567,8 @@ def round_trip(clips: list[dict], truth: dict, folder: Path) -> dict:
         reference.unlink(missing_ok=True)
     guessed = suggest(measured, "round trip", get_style("founder-pov"))  # what learn() does with a reference
     guessed["id"] = "round-trip"
-    tuned = tune_to_reference(guessed, clips)
+    trail: list = []
+    tuned = tune_to_reference(guessed, clips, trail=trail)
     return {
         "frames": len(chosen),
         "plain": picture_distance(merged({}), truth, chosen),      # no look at all, against the known look
@@ -575,4 +576,7 @@ def round_trip(clips: list[dict], truth: dict, folder: Path) -> dict:
         "tuned": picture_distance(tuned, truth, chosen),           # after "Match my footage"
         "score": tuned["match"],
         "grade": {key: tuned["grade"][key] for key in ("exposure", "contrast", "saturation", "warmth", "split", "fade", "rolloff")},
+        "reference": {key: measured[key] for key in MATCH_SPAN},  # the known look as measured from its video
+        "truth": own_numbers(truth, chosen),                      # and as measured on the frames the matching sees
+        "rounds": trail,
     }
