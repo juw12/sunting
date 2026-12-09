@@ -95,7 +95,7 @@ Things the synthetic tests cannot show are run by a separate workflow, [`field.y
 | a6400 HLG (two 4K 25p clips, BT.2020) | 15 of 15. Under 0.8 % clipped, at most 2.2 % crushed, middle grey at 53 to 59. |
 | Real speech (60 s of a public-domain NASA talk) | 9 of 9. 155 words heard, every talk cut starts at the start of a sentence, captions follow the words and are found on the rendered picture. |
 | Learn a style from a link (a Creative Commons film on the Internet Archive) | 4 of 4, and the measured cut count agrees with ffmpeg's own scene detector (138 against 123 over 10 minutes). |
-| Mac download (unzipped and used on a GitHub Mac, in Chromium and in Safari's engine) | 32 of 32 in both. |
+| Windows and Mac downloads (unzipped and used on GitHub's Windows and Mac machines; on the Mac in Chromium and in Safari's engine) | 33 of 33 in all three. |
 | iPhone (Safari's engine with an iPhone 14 profile, and Safari in the iOS Simulator) | 11 of 11; the live page opens in Safari on a simulated iPhone 17 Pro. |
 | Android (the released APK, checksum checked, in an Android 14 emulator) | 10 of 10: installs, opens, marks a cut, drops a cut, keeps the marks after the app is closed. |
 
@@ -125,7 +125,7 @@ The phone page does not hold footage, play video, trim, grade or render, and it 
 | Version | How to get it | State |
 | --- | --- | --- |
 | Windows | `Sunting-Windows.zip` from the [latest release](https://github.com/juw12/sunting/releases/latest), open `Sunting.bat` | The full editor. Built and tested here (Windows 11, Python 3.13, ffmpeg 8.0, Edge); tests also run on GitHub's Windows machines. Needs Python 3.10 or newer. |
-| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (32 checks each). Not yet used by a person on their own Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
+| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (33 checks each). Not yet used by a person on their own Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
 | iPhone | Open <https://juw12.github.io/sunting/> in Safari, Share, **Add to Home Screen** | The phone review page as a home-screen app. Checked in Safari's engine with an iPhone profile and opened in Safari in the iOS Simulator; not yet on a physical iPhone. |
 | Android | `Sunting-android.apk` from the latest release (Android 8 or newer): open the file and allow installing it. Or open the page in Chrome, menu, **Install app** | The same review page wrapped as an app. Built and signed in CI. The released APK is installed and used in an Android 14 emulator (10 checks); not on Google Play and not yet on a physical phone. |
 
