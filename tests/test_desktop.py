@@ -106,14 +106,14 @@ def test_on_a_first_start_the_window_fetches_ffmpeg_and_the_page_follows(home, m
         return "bin"
 
     monkeypatch.setattr(desktop.doctor, "fetch_ffmpeg", fetch)
-    monkeypatch.setattr(server, "PAGE_COUNT", {})
+    monkeypatch.setattr(server, "PAGE_TOLD", {})
     report = tmp_path / "window.json"
     assert desktop.run(str(report)) == 0
     assert made["first_state"]["fetch"] == "fetching"  # said before the page loads: no command to type is shown
     assert during == ["fetching"]
     seen = core.read_json(report)
     assert seen["first_start"] == "fetched" and seen["ffmpeg"] is True
-    assert seen["page_followed"] is True  # the page asked again after the fetch ended
+    assert seen["page_told"] == {"ready": True, "fetch": ""}  # the page asked again and knows ffmpeg is here
     assert desktop.doctor.FETCH["state"] == ""
 
 

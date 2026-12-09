@@ -68,7 +68,6 @@ def window_report(window, target: str, wait: float = 60.0, first: str = "") -> d
     # The page's strict content policy refuses injected script, so the window is not asked what it shows.
     # The proof is on the server's side: only the page's own script can call the editor with this run's token.
     seen = {"version": __version__, "packed": packed(), "started": False, "ffmpeg": bool(doctor.check()["ffmpeg"]), "first_start": first}
-    asked = server.PAGE_COUNT.get("/api/state", 0)  # how often the page had asked when the fetch ended
     end = time.time() + wait
     while time.time() < end and not seen["started"]:
         calls = list(server.PAGE_CALLS)
@@ -76,11 +75,12 @@ def window_report(window, target: str, wait: float = 60.0, first: str = "") -> d
             seen.update(started=True, page_calls=[path for path, _ in calls], browser=calls[0][1])
         time.sleep(0.5)
     if first:
-        # The page was told that ffmpeg is on its way. Only by asking again, by itself, does it learn how that
-        # ended, so a call after the end is the proof that the start page is not left showing the old state.
-        while time.time() < end and server.PAGE_COUNT.get("/api/state", 0) <= asked:
+        # A page that loaded while ffmpeg was on its way was told so. Only by asking again, by itself, does it
+        # learn how that ended. What it was last told is the proof that it is not left showing the old state.
+        patient = time.time() + 15
+        while time.time() < patient and server.PAGE_TOLD.get("fetch") == "fetching":
             time.sleep(0.5)
-        seen["page_followed"] = server.PAGE_COUNT.get("/api/state", 0) > asked
+        seen["page_told"] = dict(server.PAGE_TOLD)
     try:
         seen["address"] = window.get_current_url() or ""
     except Exception as error:  # some window kinds cannot say

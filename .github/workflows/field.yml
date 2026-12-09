@@ -400,6 +400,14 @@ jobs:
       - name: Put Homebrew back (macOS)
         if: always() && runner.os == 'macOS'
         run: if [ -d /opt/homebrew.away ]; then sudo mv /opt/homebrew.away /opt/homebrew; fi
+      - name: Keep the Windows program of this run for a day, to start it on another PC before a release
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: program-windows
+          path: packed/Sunting-Windows-App.zip
+          retention-days: 1
+          compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
