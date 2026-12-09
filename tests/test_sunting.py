@@ -921,3 +921,38 @@ def test_a_guessed_last_word_does_not_reach_the_transcript(tmp_path, monkeypatch
     assert said.endswith("used in research") and "scientists" not in said
     assert [word["w"] for word in result["cut_off"]] == ["for", "scientists."]
     assert result["unsaid"] == []
+
+
+# ---------- pieces of one clip are not put back to back
+def shot_beat(clip: str, role: str = "broll", **more) -> dict:
+    return {"type": "broll", "clip": clip, "role": role, **more}
+
+
+def test_pieces_of_one_clip_get_another_shot_between_them():
+    # the order a field run gave on real camera files: three pieces of one clip in a row, then two more
+    line = [shot_beat(clip) for clip in "AAA"] + [{"type": "talk", "clip": "T", "role": "talk"}] + [shot_beat(clip) for clip in "AAB"] \
+        + [{"type": "talk", "clip": "T", "role": "talk"}] + [shot_beat(clip) for clip in "BCC"]
+    before = sorted(beat["clip"] for beat in line)
+    assert planner.same_shot_joins(line) == 4
+    planner.untangle(line)
+    assert sorted(beat["clip"] for beat in line) == before  # the same shots, none lost, none twice
+    assert [beat["type"] for beat in line] == ["broll"] * 3 + ["talk"] + ["broll"] * 3 + ["talk"] + ["broll"] * 3  # the talk stays where it was
+    assert planner.same_shot_joins(line) == 0
+    spread = [shot_beat(clip) for clip in "AABBCC"]
+    planner.untangle(spread)
+    assert planner.same_shot_joins(spread) == 0
+
+
+def test_only_plain_shots_of_the_same_day_change_places():
+    fine = [shot_beat("A"), {"type": "talk", "clip": "T", "role": "talk"}, shot_beat("A"), shot_beat("B")]
+    kept = [dict(beat) for beat in fine]
+    assert planner.untangle(fine) == kept  # nothing to do: left exactly as it was
+    fixed = [shot_beat("A", "hook"), shot_beat("A", "hook"), shot_beat("B", "outro")]
+    assert [beat["clip"] for beat in planner.untangle(fixed)] == ["A", "A", "B"]  # hooks and closing shots are never moved
+    titled = [shot_beat("A", title={"text": "hello"}), shot_beat("A"), shot_beat("B")]
+    planner.untangle(titled)
+    assert titled[0].get("title") and [beat["clip"] for beat in titled] == ["A", "B", "A"]  # the shot with the title stays first
+    days = {"A": "2026-12-01", "B": "2026-12-02"}
+    week = [shot_beat("A"), shot_beat("A"), shot_beat("B"), shot_beat("B")]
+    planner.untangle(week, lambda beat: days[beat["clip"]])
+    assert [beat["clip"] for beat in week] == ["A", "A", "B", "B"]  # a shot is not moved into another day

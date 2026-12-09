@@ -270,6 +270,47 @@ def describe(window: dict) -> str:
     return f"{feel}, picture score {window['score'] * 100:.0f}"
 
 
+def same_shot_joins(beats: list[dict]) -> int:
+    """How many times two cuts in a row are pieces of the same clip."""
+    return sum(1 for a, b in zip(beats, beats[1:]) if a["type"] == b["type"] == "broll" and a["clip"] == b["clip"])
+
+
+def untangle(beats: list[dict], day=lambda beat: "") -> list[dict]:
+    """Two pieces of one clip back to back look like a jump. Where another shot of the same day can go between them, it does.
+
+    Only the plain shots of the body change places (never a hook, a closing shot, a shot that carries a title, a talk cut
+    or a card), each with the nearest shot that helps, so the order of the day is kept as far as it can be.
+    """
+    free = lambda beat: beat["type"] == "broll" and beat.get("role") == "broll" and not beat.get("title")
+    for _ in range(len(beats)):
+        now = same_shot_joins(beats)
+        swap = None
+        for index in range(1, len(beats)):
+            a, b = beats[index - 1], beats[index]
+            if not (a["type"] == b["type"] == "broll" and a["clip"] == b["clip"]):
+                continue
+            for mine in (index, index - 1):
+                if not free(beats[mine]):
+                    continue
+                for other in sorted(range(len(beats)), key=lambda place: abs(place - mine)):
+                    if other == mine or not free(beats[other]) or beats[other]["clip"] == beats[mine]["clip"] or day(beats[other]) != day(beats[mine]):
+                        continue
+                    beats[mine], beats[other] = beats[other], beats[mine]
+                    better = same_shot_joins(beats) < now
+                    beats[mine], beats[other] = beats[other], beats[mine]
+                    if better:
+                        swap = (mine, other)
+                        break
+                if swap:
+                    break
+            if swap:
+                break
+        if not swap:
+            break
+        beats[swap[0]], beats[swap[1]] = beats[swap[1]], beats[swap[0]]
+    return beats
+
+
 def plan(project: dict, style: dict, template: dict, params: dict | None = None) -> dict:
     """Build the edit: a list of beats (shots, talking takes, cards) that fits the template's length."""
     params = dict(params or {})
@@ -416,6 +457,7 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
     beats = [beat for index in sorted(parts) for beat in parts[index]]
     if not any(b["type"] != "card" for b in beats):
         raise ValueError("nothing usable found in the footage")
+    untangle(beats, lambda beat: clips[beat["clip"]]["created"][:10])
     for number, beat in enumerate(beats, 1):
         beat["id"] = f"b{number}"
         beat.setdefault("enabled", True)
