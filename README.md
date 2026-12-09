@@ -9,7 +9,7 @@ A local AI video editor for Sony a6400 footage. You give it a folder of camera c
 1. **Footage** - point at the folder from the card. Each clip gets a small proxy, a picture score (sharpness, light, shake) and a Whisper transcript. Repeated lines keep only the last take. Soft or dark shots are left out and marked.
 2. **Style Lab** - pick a look, move the sliders and see the grade on a frame of your own footage. Save it as your own style, or learn pace and colour from a reference video (a file, or a link through yt-dlp). A learned style is then matched on your own footage: Sunting grades your frames, measures them against the reference, corrects the sliders and shows the reference frames, both sets of numbers and a score out of 100. The reference video is deleted after measuring; the numbers and three small frames are kept.
 3. **Template** - Day X diary, Week recap, Montage or Talking point. Fill in the day number, title and length.
-4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
+4. **Review Board** - every cut with the reason it was picked. Mark good, flag to fix, drop, reorder, trim (Shift+click moves one frame), swap the shot, edit captions and titles. Each cut plays in place, plain or **with look** (cropped and graded as the export will show it). Undo and Redo cover every change. Changes save on their own. The same review can be done on a phone (see below).
 5. **Export** - quick preview from the proxies or the final render from the camera files. Titles by the built-in engine, Remotion or HyperFrames. Every render is kept as a version.
 
 ## Start
@@ -135,9 +135,9 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 41 tests on synthetic clips, a minute or two
+python -m pytest -q                 # 42 tests on synthetic clips, a minute or two
 python -m sunting serve --no-browser --port 8791
-python tests/ui_flow.py             # walks the whole app in Edge, 32 checks
+python tests/ui_flow.py             # walks the whole app in Edge, 33 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks
 ```
 

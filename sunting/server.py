@@ -19,7 +19,7 @@ from . import __version__, analyze, core, doctor, engines, ingest, phone, planne
 
 UI = Path(__file__).parent / "ui"
 STATIC = {"/": "index.html", "/app.js": "app.js", "/app.css": "app.css", "/theme.css": "theme.css", "/logo.svg": "logo.svg"}
-MEDIA_KINDS = {"proxies", "thumbs", "renders", "phone"}
+MEDIA_KINDS = {"proxies", "thumbs", "renders", "phone", "cuts"}
 MAX_BODY = 2_000_000
 TOKEN = secrets.token_urlsafe(24)
 BEAT_TYPES = {"broll", "talk", "card"}
@@ -430,6 +430,13 @@ class Handler(BaseHTTPRequestHandler):
                 return render.render(core.load_project(project_id), look, job, mode, engine)
 
             return self.send_json(core.start_job("render", work, project_id).public())
+        if action == "cut":
+            edl = project.get("edl") or {}
+            wanted = clean_text(data.get("beat"), 40)
+            beat = next((item for item in edl.get("beats", []) if item.get("id") == wanted and item.get("type") != "card"), None)
+            if not beat:
+                raise ApiError(404, "no such cut")
+            return self.send_json({"file": render.cut_preview(project, beat, edl, style.saved_or_default(project["style"]))})
         if action == "phone":
             return self.send_json(core.start_job("phone", lambda job: phone.write_pack(core.load_project(project_id), job), project_id).public())
         if action == "notes":

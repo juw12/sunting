@@ -186,6 +186,16 @@ with sync_playwright() as play:
             break
     start = api("project/" + project_id)["edl"]["beats"][0]["in"]
     note("a cut plays in place from its own start", spot[1] >= 2 and spot[0] >= start - 0.05, f"at {spot[0]:.2f} s, cut starts {start} s")
+    page.locator("article.beat").nth(0).locator("button.look").click()
+    seen = ["", 0, 0, 0]
+    for _ in range(40):  # the cut is made on the first ask, which takes a few seconds on a busy machine
+        page.wait_for_timeout(500)
+        seen = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentSrc, v.readyState, v.videoWidth, v.videoHeight]; }")
+        if "/cuts/" in seen[0] and seen[1] >= 2:
+            break
+    frame = api("project/" + project_id)["edl"]
+    upright = frame["height"] > frame["width"]
+    note("a cut plays with its look, in the export's shape", "/cuts/" in seen[0] and seen[1] >= 2 and (seen[3] > seen[2]) == upright, f"{seen[2]}x{seen[3]}")
     page.screenshot(path=str(out / "flow-3-board.png"))
 
     # 6. render a preview from the board

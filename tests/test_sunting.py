@@ -398,6 +398,29 @@ def test_phone_file_and_notes_over_the_api(site, planned):
     assert reply.status == 200 and json.loads(payload)["applied"]["good"] == 0
 
 
+def test_a_cut_plays_on_the_board_with_its_look(site, planned):
+    project_id = planned["id"]
+    beat = next(item for item in planned["edl"]["beats"] if item["type"] != "card")
+    reply, payload = ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": beat["id"]})
+    assert reply.status == 200, payload
+    name = json.loads(payload)["file"]
+    made = core.project_dir(project_id) / "cuts" / name
+    streams = {stream["codec_type"]: stream for stream in core.probe(made)["streams"]}
+    width, height = render.frame_size(planned["edl"], "preview")
+    assert (streams["video"]["width"], streams["video"]["height"]) == (width, height)  # the export's shape, not the clip's
+    assert streams["audio"]["codec_name"] == "aac"  # a browser can play it
+    assert abs(float(streams["video"]["duration"]) - (beat["out"] - beat["in"])) < 0.2
+    assert ask(site, "GET", f"/media/{project_id}/cuts/{name}")[0].status == 200
+    # the same cut with the same look is made once
+    stamp = made.stat().st_mtime_ns
+    assert json.loads(ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": beat["id"]})[1])["file"] == name
+    assert made.stat().st_mtime_ns == stamp
+    assert not list(made.parent.glob("*.part.*"))
+    card = next((item for item in planned["edl"]["beats"] if item["type"] == "card"), None)
+    for wrong in ([card["id"]] if card else []) + ["nope"]:
+        assert ask(site, "POST", f"/api/project/{project_id}/cut", body={"beat": wrong})[0].status == 404
+
+
 def test_phone_page_is_a_complete_installable_web_app():
     folder = Path(__file__).resolve().parent.parent / "phone"
     page = (folder / "index.html").read_text(encoding="utf-8")

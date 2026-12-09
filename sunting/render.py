@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 import wave
 from pathlib import Path
@@ -89,6 +91,42 @@ def render_segment(project: dict, beat: dict, edl: dict, style: dict, mode: str,
         inputs += silence
         graph.append(f"[{len(beat.get('cutaways', [])) + 1}:a]anull[a]")
     core.ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]", *encode])
+
+
+def cut_preview(project: dict, beat: dict, edl: dict, style: dict) -> str:
+    """One cut as the export will show it (crop, camera transform, look), for the Review Board.
+
+    Made from the proxy, so it takes a second or two. The file is named after everything that
+    decides the picture, so the same cut with the same look is made once and a change makes a new one.
+    """
+    folder = core.project_dir(project["id"]) / "cuts"
+    folder.mkdir(exist_ok=True)
+    clips = {clip["id"]: clip for clip in project["clips"]}
+    used = [beat["clip"], *[cut["clip"] for cut in beat.get("cutaways", [])]]
+    recipe = {
+        "beat": {key: beat.get(key) for key in ("type", "clip", "in", "out", "crop", "cutaways")},
+        "frame": [frame_size(edl, "preview"), edl["fps"]],
+        "style": style,
+        "lut": project.get("lut", ""),
+        "clips": [[clips[name].get("transform"), clips[name].get("primaries", "")] for name in used],
+    }
+    name = hashlib.sha256(json.dumps(recipe, sort_keys=True, default=str).encode()).hexdigest()[:20] + ".mp4"
+    target = folder / name
+    if not target.exists():
+        kept = sorted(folder.glob("*.mp4"), key=lambda path: path.stat().st_mtime)
+        for old in kept[:-40]:  # a board has a few dozen cuts; older previews are made again when asked for
+            old.unlink(missing_ok=True)
+        stamp = time.time_ns()  # two asks for the same cut at once must not write the same file
+        raw, ready = folder / f"{stamp}.part.mov", folder / f"{stamp}.part.mp4"
+        try:
+            render_segment(project, beat, edl, style, "preview", raw)
+            # the segment carries plain PCM sound, which browsers do not play from an MP4
+            core.ffmpeg(["-i", str(raw), "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(ready)])
+            ready.replace(target)
+        finally:
+            raw.unlink(missing_ok=True)
+            ready.unlink(missing_ok=True)
+    return name
 
 
 def timeline(edl: dict, style: dict) -> dict:

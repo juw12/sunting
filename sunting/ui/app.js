@@ -563,6 +563,12 @@ function summarise() {
 function playCut(video, beat) {
   if (S.playing && S.playing !== video) S.playing.pause();
   S.playing = video;
+  if (video.dataset.look) {
+    // this picture last played the cut with its look; go back to the plain clip
+    delete video.dataset.look;
+    video.classList.remove("look");
+    video.src = media("proxies", beat.clip + ".mp4") + "#t=" + beat.in;
+  }
   video.muted = false;
   video.currentTime = beat.in;
   // a redraw of the board can take the video away before it starts; that is not an error
@@ -570,6 +576,30 @@ function playCut(video, beat) {
   if (started && started.catch) started.catch(() => {});
   const stop = () => { if (video.currentTime >= beat.out) { video.pause(); video.removeEventListener("timeupdate", stop); } };
   video.addEventListener("timeupdate", stop);
+}
+async function playLook(video, beat, button) {
+  // the cut as the export will show it: cropped, converted from the camera's curve, graded
+  button.disabled = true;
+  button.textContent = "making…";
+  try {
+    clearTimeout(S.saveTimer);
+    await api(`project/${S.project.id}/edl`, { edl: S.project.edl }, "PUT");
+    const made = await api(`project/${S.project.id}/cut`, { beat: beat.id });
+    if (S.playing && S.playing !== video) S.playing.pause();
+    S.playing = video;
+    video.removeAttribute("data-src");
+    video.dataset.look = made.file;
+    video.classList.add("look");
+    video.src = media("cuts", made.file);
+    video.muted = false;
+    const started = video.play();
+    if (started && started.catch) started.catch(() => {});
+  } catch (error) {
+    say(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "with look";
+  }
 }
 function watchPictures() {
   const waiting = root.querySelectorAll("video[data-src]");
@@ -617,7 +647,9 @@ function beatCard(beat, index, at) {
   } else {
     const video = h("video", { muted: true, playsInline: true, preload: "metadata", poster: media("thumbs", clip.id + ".jpg"),
       "data-src": media("proxies", clip.id + ".mp4") + "#t=" + beat.in });
-    picture = h("div", { class: "pic" }, video, h("button", { title: "Play this cut", "aria-label": `Play cut ${index + 1}`, onclick: () => playCut(video, beat) }, "play"));
+    picture = h("div", { class: "pic" }, video, h("button", { title: "Play this cut", "aria-label": `Play cut ${index + 1}`, onclick: () => playCut(video, beat) }, "play"),
+      h("button", { class: "look", title: "Play this cut as the export will show it: cropped and graded", "aria-label": `Play cut ${index + 1} with its look`,
+        onclick: (event) => playLook(video, beat, event.currentTarget) }, "with look"));
   }
   const edits = [];
   if (beat.type === "card") {

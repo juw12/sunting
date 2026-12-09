@@ -8,6 +8,7 @@ Exact Sony colour, whole sentences, field checks.
 - Log clips are scored, and shown on the Footage page, as they will look after the transform, not as the flat grey picture the camera wrote.
 - Talk: a sentence that is longer than the style allows is now split at its last comma or breath, not at the word where the time ran out. The end of a sentence is never used without its beginning, and no cutaway shot is put between the two halves. Found by running a real one-minute talk through the editor.
 - Captions: a web address is written as one word (science.nasa.gov), not spaced out.
+- Review Board: a cut can be played with its look, cropped and graded as the export will show it, not only as the plain clip. The small file is made on the first ask and kept until the cut or the look changes.
 - Style Lab: a soft cut or a fade in a reference video is counted once, not once per changing frame. On a ten-minute film the count now agrees with ffmpeg's own scene detector (138 against 123).
 - Learning from a YouTube link tries three player clients before giving up, and the message says when the site asked for a sign-in.
 - Phone test: on Safari's engine Save notes goes to the share sheet, and the test now checks the file handed to it.
