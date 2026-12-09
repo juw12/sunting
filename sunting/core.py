@@ -266,6 +266,25 @@ class QuietJob(Job):
             print(f"[{self.progress * 100:5.1f}%] {message}", flush=True)
 
 
+def open_url(request, timeout: float = 30):
+    """urlopen that also works where Python has no certificate store of its own (python.org builds on a Mac,
+    and the packed app). Certificates are still checked: the second try uses certifi's list."""
+    import ssl
+    import urllib.error
+    import urllib.request
+
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.URLError as error:
+        if not isinstance(getattr(error, "reason", None), ssl.SSLCertVerificationError):
+            raise
+        try:
+            import certifi
+        except ImportError:
+            raise error from None
+        return urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+
+
 def download(url: str, target: Path, expect: int = 0, tries: int = 5) -> Path:
     """Fetch a file through the system proxy, resuming a partial download. `expect` is the size in bytes."""
     import urllib.request
@@ -280,7 +299,7 @@ def download(url: str, target: Path, expect: int = 0, tries: int = 5) -> Path:
             break
         request = urllib.request.Request(url, headers={"Range": f"bytes={start}-", "User-Agent": "sunting"})
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with open_url(request, timeout=30) as response:
                 with open(part, "ab" if response.status == 206 else "wb") as handle:
                     shutil.copyfileobj(response, handle, 1 << 20)
             if not expect or part.stat().st_size == expect:

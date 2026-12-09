@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     serve = sub.add_parser("serve", help="open the app in the browser (default)")
     serve.add_argument("--port", type=int, default=8787)
     serve.add_argument("--no-browser", action="store_true")
+    sub.add_parser("app", help="open the editor in its own window (needs pywebview)")
     check = sub.add_parser("doctor", help="check ffmpeg, whisper and the rest")
     check.add_argument("--fix", action="store_true", help="download ffmpeg if it is missing")
     sample = sub.add_parser("demo", help="make sample footage to try the app with")
@@ -63,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
         for row in engines.status():
             print(f"{row['name']:12} {'ready' if row['ready'] else 'off':6} {row['note'] or row['blurb']}")
         return 0
+    if args.command == "app":
+        from . import desktop
+
+        return desktop.run()
     if args.command == "doctor":
         return doctor.report(args.fix)
     if args.command == "demo":

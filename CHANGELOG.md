@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 - 2026-12-09
+
+An app with its own window.
+
+- Sunting is a program of its own: `python -m sunting app` opens the editor in its own window instead of a browser tab, and closing the window stops it.
+- `scripts/build_app.py` packs it with Python and ffmpeg into Sunting.app (Mac) or Sunting.exe (Windows), so the computer that runs it needs no Python.
+- In the app, 'choose a folder' is the system's own window, owned by the app.
+- Speech recognition also works where onnxruntime has no build (an Intel Mac on Python 3.14): the whole clip is transcribed instead of only the parts with a voice.
+
 ## 0.5.2 - 2026-12-09
 
 Pieces of one clip are not put back to back.

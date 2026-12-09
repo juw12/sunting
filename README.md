@@ -153,6 +153,26 @@ The phone does the part that travels: reviewing the cut list away from the compu
 
 The phone page does not hold footage, play video, trim, grade or render, and it uploads nothing: the review file and your marks stay on the phone. It works without a connection once opened.
 
+## As an app with its own window
+
+```
+pip install pywebview
+python -m sunting app              # the editor in its own window: no browser tab, closing it stops the editor
+```
+
+Packed as a program that needs no Python on the computer that runs it:
+
+```
+pip install pyinstaller pywebview
+python scripts/build_app.py --ffmpeg <folder with ffmpeg and ffprobe> --dmg    # Sunting.app, or Sunting\Sunting.exe on Windows
+```
+
+State on 2026-12-09: built and opened on one Intel MacBook Pro (macOS 15.8, Python 3.14). Its own smoke test
+(`SUNTING_WINDOW_TEST=<file>`) starts the packed app, sees the page call the editor from the window and closes it.
+The app is not on the release yet, not built on Windows or on an Apple-silicon Mac yet, and not signed with a
+developer certificate (on another Mac: right-click, Open, the first time). The window is still the same local
+editor: the footage stays on the computer, and Remotion and HyperFrames still need Node.js installed.
+
 ## Four versions
 
 | Version | How to get it | State |
