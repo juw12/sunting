@@ -287,7 +287,7 @@ def measure(video: str, limit: float = 600.0, job: core.Job | None = None) -> di
                     last_cut = now
             previous = hist
             if index % (hop * 8) == 0:
-                numbers = picture_numbers(small)
+                numbers = picture_numbers(cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA))  # averaged: the reference's grain is not colour
                 bars.append(numbers.pop("bars"))
                 colour.append(numbers)
                 full = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -430,13 +430,17 @@ def still_numbers(image: bytes) -> dict:
     frame = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
     if frame is None:
         raise RuntimeError("could not read a frame")
-    numbers = picture_numbers(cv2.resize(frame, (160, 90)))
+    numbers = picture_numbers(cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA))  # averaged, so noise is not read as colour
     numbers.pop("bars")
     return numbers
 
 
 def own_numbers(look: dict, clips: list[dict]) -> dict:
     """Average colour numbers of the user's own clips with this look on (one mid frame per clip)."""
+    # Grain is left off for the measurement. It is a texture, not a colour, but its coloured specks read as
+    # saturation that no slider could take away, and the matching then drained the real colour (seen on S-Log3
+    # clips: the saturation slider went to 0.08 for a true 0.85).
+    look = {**look, "grade": {**look["grade"], "grain": 0}}
     rows = []
     for clip in clips:
         try:
