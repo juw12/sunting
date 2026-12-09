@@ -114,7 +114,10 @@ def clean_edl(project: dict, data: dict) -> dict:
                                  "dur": min(8.0, max(0.5, float(title.get("dur", 2.5))))}
             if raw["type"] == "talk":
                 beat["phrases"] = [
-                    {"s": round(float(p["s"]), 2), "e": round(float(p["e"]), 2), "text": clean_text(p.get("text"), 80)}
+                    {"s": round(float(p["s"]), 2), "e": round(float(p["e"]), 2), "text": clean_text(p.get("text"), 80),
+                     # when each word was said, kept so a caption can light up the word being said
+                     "w": [round(float(at), 2) for at in p["w"][:12]] if isinstance(p.get("w"), list)
+                     and all(isinstance(at, (int, float)) for at in p["w"]) else []}
                     for p in (raw.get("phrases") or [])[:60] if isinstance(p, dict)
                 ]
                 beat["cutaways"] = [

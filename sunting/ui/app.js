@@ -15,6 +15,10 @@ const PACE = [
   ["talk_ratio", "Share of talking", 0, 1, 0.05], ["cutaway_every", "Cut away after (s)", 2, 10, 0.5],
 ];
 const SOUND = [["music_db", "Music level (dB)", -30, -6, 1], ["nat_db", "Camera sound under b-roll (dB)", -40, 0, 1]];
+// how a title comes on and how a caption reads (style.py: TITLE_DESIGNS, CAPTION_DESIGNS)
+const TITLE_DESIGNS = [["rise", "Rise: words come up over a line"], ["block", "Plate: dark words on a plate of the accent colour"], ["type", "Typed: letter by letter with a cursor"]];
+const CAPTION_DESIGNS = [["pop", "the whole phrase"], ["word", "the word being said, in the accent colour"]];
+const inkOn = (hex) => { const n = parseInt(String(hex).slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 140 ? "#111111" : "#FFFFFF"; };
 const FONTS = ["Bahnschrift", "Segoe UI", "Arial", "Georgia", "Impact", "Consolas", "Helvetica Neue"];
 
 const S = {
@@ -409,7 +413,16 @@ function viewStyle() {
               [...new Set([look.text.font, ...FONTS])].map((font) => h("option", { value: font, selected: font === look.text.font }, font)))),
             h("label", { class: "field" }, h("span", {}, "Accent colour"), h("input", { type: "color", value: look.text.accent, "data-key": "text.accent", style: "width:100%;height:38px;padding:2px;background:none;border:1px solid var(--line)",
               oninput: (e) => { S.look.text.accent = e.target.value.toUpperCase(); touchLook(); } })),
-            slider("text", ["title_size", "Title size", 0.6, 1.6, 0.05]), slider("text", ["caption_words", "Words per caption", 1, 8, 1])),
+            slider("text", ["title_size", "Title size", 0.6, 1.6, 0.05]), slider("text", ["caption_words", "Words per caption", 1, 8, 1]),
+            h("label", { class: "field" }, h("span", {}, "Title design"), h("select", { "data-key": "text.title_design", onchange: (e) => { S.look.text.title_design = e.target.value; touchLook(); draw(); } },
+              TITLE_DESIGNS.map(([value, label]) => h("option", { value, selected: (look.text.title_design || "rise") === value }, label)))),
+            h("label", { class: "field" }, h("span", {}, "Captions show"), h("select", { "data-key": "text.caption_design", onchange: (e) => { S.look.text.caption_design = e.target.value; touchLook(); draw(); } },
+              CAPTION_DESIGNS.map(([value, label]) => h("option", { value, selected: (look.text.caption_design || "pop") === value }, label))))),
+          h("div", { class: `title-demo ${look.text.title_design || "rise"}`, id: "title-demo",
+            style: `--demo-accent:${look.text.accent};--demo-ink:${inkOn(look.text.accent)};font-family:${look.text.font}, sans-serif`,
+            title: "A sketch of how the title comes on. Remotion and HyperFrames draw it with the rolling day number; the built-in engine draws a plainer version." },
+            h("span", { class: "demo-line" }, h("span", { class: "demo-word" }, look.text.caps ? "DAY 12" : "Day 12")),
+            h("span", { class: "demo-sub" }, look.text.caps ? "9 DEC" : "9 Dec")),
           h("div", { class: "checks", style: "margin-top:12px" }, check("text", "caps", "ALL CAPS"), check("text", "captions", "Captions on speech"))),
         h("fieldset", {}, h("legend", {}, "Sound"), h("div", { class: "sliders" }, SOUND.map((spec) => slider("audio", spec))),
           h("div", { class: "checks", style: "margin-top:12px" }, check("audio", "tick", "Tick sound when a title lands"))))));

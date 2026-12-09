@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 - 2026-12-09
+
+Title designs and captions that follow the voice.
+
+- Style Lab: three title designs to choose from. Rise (words rise out of a line, as before), Plate (dark or light words on a block of the accent colour that wipes in) and Typed (letters appear one by one, with a cursor in Remotion and HyperFrames). A sketch next to the choice shows the design moving.
+- Style Lab: two caption designs. Whole phrase (as before) or Word being said: the whole phrase stays on screen and the word being spoken is in the accent colour. The times come from the speech recognition; a caption you reword on the board is spread over its time by the length of the words.
+- Day cards: on a card that ends in a number (DAY 12) the number rolls up from the one before it. Remotion and HyperFrames only; the built-in engine shows the number without the roll.
+- All three title engines draw every design. The built-in engine does it with ffmpeg alone, as a plainer version.
+- Founder POV now uses Plate with Word being said, Night city uses Typed. Styles saved before 0.5.0 keep Rise and Whole phrase.
+- A Remotion engine installed by an older version gets the new designs on the next render, without installing again.
+- Field checks: a new job renders every design in every engine on a GitHub Windows machine and measures the frames (the plate, the typing, the rolling number, the accent word moving along the caption).
+
 ## 0.4.0 - 2026-12-09
 
 Scrub with the look and the sound, a style match that is checked.
