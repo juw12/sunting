@@ -151,6 +151,13 @@ legend { font: 600 12px var(--font-mono); letter-spacing: 0.08em; text-transform
 .beat .info { display: grid; gap: 6px; min-width: 0; }
 .beat .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .beat .why { font-size: 13px; color: var(--muted); }
+.beat .overs { display: flex; flex-wrap: wrap; gap: 6px; }
+.beat .over {
+  display: inline-flex; align-items: center; gap: 4px; font: 12px var(--font-mono); color: var(--muted);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 0 0 0 8px;
+}
+.beat .over button { border: 0; background: none; color: inherit; font: inherit; min-width: 28px; min-height: 28px; padding: 0; cursor: pointer; }
+.beat .over button:hover { color: var(--accent); }
 .beat .tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 .beat .tools .gap { width: 8px; }
 .beat .scrub { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

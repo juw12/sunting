@@ -467,6 +467,17 @@ def card(args) -> int:
     note("no shot stands between a sentence and the one that follows straight on, and a shot seen before comes back once between two thoughts at most",
          not parted and not padding,
          f"parted: {parted or 'none'}; shots that only fill time: {padding or 'none'}; runs of shots between the thoughts: {runs}")
+    # a shot over a join is one shot in two halves: the end of one take, then straight on over the start of the next
+    edge = lambda beat, side: [cut for cut in beat.get("cutaways", []) if cut.get("edge") == side]
+    halves = [(a, b, end) for a, b in zip(beats, beats[1:]) for end in edge(a, "end")]
+    torn = [a["id"] for a, b, end in halves
+            if not any(start["clip"] == end["clip"] and abs(start["in"] - end["out"]) < 0.011 for start in edge(b, "start"))]
+    alone = [b["id"] for a, b in zip(beats, beats[1:]) if edge(b, "start") and not edge(a, "end")]
+    faces = [a["id"] for a, b, end in halves for take in (a, b)
+             if take["out"] - take["in"] - sum(cut["out"] - cut["in"] for cut in take.get("cutaways", [])) < planner.FACE - 0.011]
+    note("a shot over the join of two takes runs on across it, and both takes still show the speaker",
+         not torn and not alone and not faces,
+         f"{len(halves)} joins covered; torn: {torn or 'none'}; half without the other: {alone or 'none'}; speaker hidden: {faces or 'none'}")
     note("it closes on one shot", roles[-1] == "outro" and beats[-1]["type"] == "broll", roles[-3:])
     note("every cut says why it is there", all(beat.get("reason") for beat in beats), [beat["id"] for beat in beats if not beat.get("reason")])
     order = [(name_of(beat["clip"]), beat["in"]) for beat in talk]

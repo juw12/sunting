@@ -737,7 +737,9 @@ def test_a_question_and_its_answer_are_not_parted_by_shots(project, monkeypatch)
     question, answer, later = talk
     assert answer == question + 1, "a shot stands between the question and its answer"
     between = beats[answer + 1:later]
-    assert between and all(beat["type"] == "broll" for beat in between)
+    # since 0.11.0 a shot the opening showed lies over that join; one the video has not shown yet would stand between
+    over = [cut for cut in beats[answer]["cutaways"] if cut.get("edge") == "end"]
+    assert (between and all(beat["type"] == "broll" for beat in between)) or (later == answer + 1 and over)
     assert beats[later + 1]["role"] == "outro", "the closing shot comes straight after the last line"
     # a shot the opening or the close already showed comes back once between two thoughts, not three times
     seen = [beat["clip"] for beat in beats if beat["role"] in ("hook", "outro")]
@@ -997,6 +999,32 @@ def test_a_short_made_up_ending_is_left_out():
     assert analyze.made_up_ending([], 5.0) == 0
 
 
+# The words of a later field run, as Whisper wrote them: the same talk ended on "research, and you're going to have
+# to do that." Two of the eight made-up words are sure ("to" 0.82, "to" 0.54), and six have no length at all.
+ENDS_MADE_UP_SURE = [(58.2, 58.81, "in", 0.99), (58.81, 59.31, "research,", 1.0), (59.31, 59.31, "and", 0.0), (59.31, 59.69, "you're", 0.09),
+                     (59.69, 59.69, "going", 0.07), (59.69, 59.69, "to", 0.82), (59.69, 59.77, "have", 0.11), (59.77, 59.79, "to", 0.54),
+                     (59.79, 59.79, "do", 0.05), (59.79, 59.79, "that.", 0.15)]
+
+
+def test_a_made_up_ending_with_sure_words_inside_is_left_out():
+    words = sure(ENDS_MADE_UP_SURE)
+    # the rule for unsure words stops at the sure "to" and the last-moment rule takes "do that.": six words stayed
+    assert analyze.cut_off(words, 60.007) == 2 and not any(analyze.unsayable(words, "en"))
+    assert analyze.made_up_ending(words, 60.007, "en") == 8, "the eight made-up words go, and the sure word before them stays"
+    # the same words with time to say them are talk, whatever Whisper thinks of them
+    paced = sure([(50.0 + 0.3 * index, 50.25 + 0.3 * index, word, p) for index, (_s, _e, word, p) in enumerate(ENDS_MADE_UP_SURE)])
+    assert analyze.made_up_ending(paced, 53.2, "en") == 0
+    # written with no length but all of them sure: kept. Whisper's clock alone does not take words out.
+    assert analyze.made_up_ending([dict(word, p=0.9) for word in words], 60.007, "en") == 0
+    # one unsure word among fast sure ones at the end is not an ending made up
+    mostly = sure([(58.81, 59.31, "research,", 1.0), (59.31, 59.31, "so", 0.2), (59.31, 59.5, "that", 0.9), (59.5, 59.5, "is", 0.8), (59.5, 59.8, "it.", 0.9)])
+    assert analyze.made_up_ending(mostly, 60.007, "en") == 0
+    # followed by two seconds of silence it is not the end of the recording
+    assert analyze.made_up_ending(words, 62.0, "en") == 0
+    # the shorter ending of the earlier run is found as before
+    assert analyze.made_up_ending(sure(ENDS_MADE_UP), 60.007, "en") == 6
+
+
 def test_a_short_made_up_ending_does_not_reach_the_transcript(tmp_path, monkeypatch):
     import wave
     from types import SimpleNamespace
@@ -1114,3 +1142,106 @@ def test_the_board_and_a_render_say_how_far_they_are_from_the_first_cut(site, pl
             fresh["first_cut"] = kept_first
         core.save_project(fresh)
         planned["edl"] = kept
+
+
+# ---------- 0.11.0: a shot the viewer has seen lies over the join between two takes
+def two_thoughts(project, monkeypatch):
+    shoot = json.loads(json.dumps(project))
+    talker = shoot["clips"][0]
+    talker.update(kind="talk", duration=16.0)  # talks for more than 0.4 of the clip: its silent part is no shot
+    said = spoken("I am so glad that you asked me that today.", 0.5, 0.3) \
+        + spoken("Later we all went outside to look at the bridge.", 12.0, 0.3)  # 8 s of nothing before it: a new thought
+    steady = [{"t": i * 0.25, "sharp": 80.0, "bright": 0.45, "clipped": 0.0, "motion": 0.01, "shift": 0.0} for i in range(80)]
+    # The other clips are made the same on every computer: 20 steady seconds each, nobody talking. (Read from the test
+    # files, their scores differ a little from one ffmpeg to the next, and with them which piece is left for a join.)
+    for clip in shoot["clips"][1:]:
+        clip.update(duration=20.0, score=60)
+    monkeypatch.setattr(analyze, "load", lambda _project, clip_id: {"samples": steady, "speech": [[0.5, 4.2], [12.0, 15.4]], "segments": said}
+                        if clip_id == talker["id"] else {"samples": steady, "speech": [], "segments": []})
+    return shoot
+
+
+def test_a_shot_seen_before_lies_over_the_join_between_two_takes(project, monkeypatch):
+    shoot = two_thoughts(project, monkeypatch)
+    look, template = style.get_style("founder-pov"), planner.get_template("day-diary")
+    # a card with no more shots than the opening shows: nothing new is left for the gap between the two thoughts
+    opening = {beat["clip"] for beat in planner.plan(shoot, look, template, {})["beats"] if beat["role"] == "hook"}
+    shoot["clips"] = [clip for clip in shoot["clips"] if clip["kind"] == "talk" or clip["id"] in opening]
+    edl = planner.plan(shoot, look, template, {})
+    beats = edl["beats"]
+    talk = [index for index, beat in enumerate(beats) if beat["type"] == "talk"]
+    assert len(talk) == 2, [beat["reason"] for beat in beats]
+    first, second = beats[talk[0]], beats[talk[1]]
+    assert talk[1] == talk[0] + 1, "a shot the opening already showed stops the talk"
+    end = [cut for cut in first["cutaways"] if cut.get("edge") == "end"]
+    start = [cut for cut in second["cutaways"] if cut.get("edge") == "start"]
+    assert len(end) == len(start) == 1 and end[0]["clip"] == start[0]["clip"]
+    assert start[0]["in"] == end[0]["out"], "the two halves are one shot, cut at the join"
+    half = end[0]["out"] - end[0]["in"]
+    assert 0.5 <= half <= planner.COVER and abs(start[0]["out"] - start[0]["in"] - half) < 0.011
+    assert round(half * edl["fps"], 3) == round(half * edl["fps"]), "each half is a whole number of frames"
+    assert all(beat["out"] - beat["in"] - half >= planner.FACE for beat in (first, second)), "the speaker stays in view in both takes"
+    assert start[0]["clip"] in {beat["clip"] for beat in beats if beat["role"] == "hook"}
+    # the picture changes before the join and after it, not at it
+    live = [first, second]
+    assert planner.picture_changes(live) == 2
+    assert planner.picture_changes([dict(first, cutaways=[]), dict(second, cutaways=[])]) == 1
+    middle = {"clip": "X", "in": 0.0, "out": 1.0, "at": 2.0}
+    assert planner.picture_changes([dict(first, cutaways=[middle])]) == 2
+    # taking the shot off one take is a change to the first cut; a first cut kept before 0.11.0 has nothing to compare
+    kept = planner.first_cut(edl)
+    assert planner.changes(kept, edl)["fixes"] == 0
+    first["cutaways"] = []
+    counted = planner.changes(kept, edl)
+    assert counted["uncovered"] == 1 and counted["fixes"] == 1 and "1 uncovered" in counted["line"]
+    old = [{key: value for key, value in row.items() if key != "over"} for row in kept]
+    assert planner.changes(old, edl)["fixes"] == 0
+    # a take too short to lose an end keeps its ends: nothing lies over it
+    monkeypatch.setattr(planner, "FACE", 10.0)
+    beats = planner.plan(shoot, look, template, {})["beats"]
+    assert sum(beat["type"] == "talk" for beat in beats) == 2
+    assert not any(cut.get("edge") for beat in beats for cut in beat.get("cutaways", []))
+
+
+def test_a_shot_over_the_end_of_a_take_holds_to_the_frame_of_the_join(planned, tmp_path):
+    look = style.get_style("founder-pov")
+    edl = planned["edl"]
+    width, height = render.frame_size(edl, "preview")
+    talker, other = planned["clips"][0], planned["clips"][4]
+    beat = {"type": "talk", "clip": talker["id"], "in": 0.5, "out": 3.0, "crop": 0.5, "phrases": [], "cutaways": []}
+    plain, covered, trimmed = tmp_path / "plain.mkv", tmp_path / "covered.mkv", tmp_path / "trimmed.mkv"
+    render.render_segment(planned, beat, edl, look, "preview", plain)
+    ends = [{"clip": other["id"], "in": 1.8, "out": 2.6, "at": 0.0, "edge": "start"},
+            {"clip": other["id"], "in": 1.0, "out": 1.8, "at": 1.7, "edge": "end"}]
+    render.render_segment(planned, dict(beat, cutaways=ends), edl, look, "preview", covered)
+    count = frame_count(str(covered))
+    assert count == frame_count(str(plain)) == render.frames(beat, edl["fps"])
+    apart = lambda a, b, number: float(np.abs(grey_frame(a, number, "", width, height) - grey_frame(b, number, "", width, height)).mean())
+    hold = int(0.8 * edl["fps"])
+    for number in (0, hold - 1, count - hold, count - 1):
+        assert apart(plain, covered, number) > 8, f"frame {number} of {count} shows the speaker, not the shot"
+    for number in (hold + 1, count // 2, count - hold - 2):
+        assert apart(plain, covered, number) < 2, f"frame {number} of {count} does not show the speaker"
+    # trimmed by a second afterwards: the shot is still on the last frame, although `at` was written for the longer take
+    short = dict(beat, out=2.0, cutaways=ends[1:])
+    render.render_segment(planned, short, edl, look, "preview", trimmed)
+    last = frame_count(str(trimmed)) - 1
+    plain_short = tmp_path / "plain-short.mkv"
+    render.render_segment(planned, dict(short, cutaways=[]), edl, look, "preview", plain_short)
+    assert apart(plain_short, trimmed, last) > 8 and apart(plain_short, trimmed, last - hold + 1) > 8
+    assert apart(plain_short, trimmed, last - hold - 1) < 2
+
+
+def test_the_board_keeps_which_end_a_shot_lies_over(site, planned):
+    project_id = planned["id"]
+    edl = json.loads(ask(site, "GET", f"/api/project/{project_id}")[1])["edl"]
+    clips = planned["clips"]
+    extra = {"id": "b99", "type": "talk", "clip": clips[0]["id"], "in": 0.5, "out": 3.0, "enabled": True, "role": "talk", "reason": "test",
+             "phrases": [], "cutaways": [{"clip": clips[4]["id"], "in": 1.0, "out": 1.8, "at": 1.7, "edge": "end"},
+                                         {"clip": clips[4]["id"], "in": 0.2, "out": 0.9, "at": 0.4, "edge": "sideways"}]}
+    reply, payload = ask(site, "PUT", f"/api/project/{project_id}/edl", body={"edl": dict(edl, beats=edl["beats"] + [extra])})
+    assert reply.status == 200, payload
+    saved = json.loads(ask(site, "GET", f"/api/project/{project_id}")[1])["edl"]["beats"][-1]
+    assert [cut.get("edge") for cut in saved["cutaways"]] == ["end", None]  # an end it does not know is a shot over the middle
+    reply, payload = ask(site, "PUT", f"/api/project/{project_id}/edl", body={"edl": edl})
+    assert reply.status == 200, payload

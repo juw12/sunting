@@ -275,6 +275,72 @@ with sync_playwright() as play:
     note("a cut plays with its look, in the export's shape", "/cuts/" in seen[0] and seen[1] >= 2 and (seen[3] > seen[2]) == upright, f"{seen[2]}x{seen[3]}")
     page.screenshot(path=str(out / "flow-3-board.png"))
 
+    # 5d. a shot that lies over the join of two takes is listed on both of them, and one click takes it off both
+    def send(path, body):
+        request = urllib.request.Request(address + "api/" + path, data=json.dumps(body).encode(), method="PUT",
+                                         headers={"X-Sunting-Token": token, "Content-Type": "application/json"})
+        return urllib.request.urlopen(request, timeout=20).status
+
+    board = api("project/" + project_id)
+    cuts = board["edl"]["beats"]
+    kept = json.loads(json.dumps(board["edl"]))
+    was = (board.get("changes") or {}).get("fixes")
+    talk = lambda cut: cut["type"] == "talk" and cut["enabled"]
+    bare = lambda cut: talk(cut) and not cut.get("cutaways")
+    half = lambda cut, edge: next((shot for shot in cut.get("cutaways") or [] if shot.get("edge") == edge), None)
+    last = len(cuts) - 1
+    # The first cut may have laid shots over its joins already, and which ones differs from one computer to the next.
+    # Two takes with nothing over them get a shot of the test's own; failing that one such take; failing that the
+    # check uses a join the first cut covered itself.
+    pair = next((i for i in range(last) if bare(cuts[i]) and bare(cuts[i + 1])), None)
+    single = next((i for i in range(last + 1) if bare(cuts[i])), None)
+    made = next((i for i in range(last) if talk(cuts[i]) and talk(cuts[i + 1]) and half(cuts[i], "end") and half(cuts[i + 1], "start")
+                 and half(cuts[i], "end")["clip"] == half(cuts[i + 1], "start")["clip"]), None)
+    at, joined, ours = (pair, True, True) if pair is not None else (single, False, True) if single is not None else (made, True, False)
+    if at is None:
+        note("a shot over a take is listed on the board and can be taken off", False, "this edit has no talk cut to try it on")
+    else:
+        takes = (at, at + 1) if joined else (at,)
+        if ours:
+            shot = next(clip for clip in board["clips"] if clip["kind"] != "talk")
+            cuts[at]["cutaways"] = [{"clip": shot["id"], "in": 0.2, "out": 0.8, "at": 0.0, "edge": "end"}]
+            if joined:
+                cuts[at + 1]["cutaways"] = [{"clip": shot["id"], "in": 0.8, "out": 1.4, "at": 0.0, "edge": "start"}]
+            send(f"project/{project_id}/edl", {"edl": board["edl"]})
+            page.reload()
+            page.wait_for_selector("article.beat", timeout=60000)
+        else:
+            shot = next(clip for clip in board["clips"] if clip["id"] == half(cuts[at], "end")["clip"])
+        where = f"over the join with cut {at + 2}" if joined else "over the end"
+        chip = page.locator("article.beat").nth(at).locator(".over", has_text=where)
+        found = chip.count()
+        listed = chip.inner_text() if found == 1 else f"{found} listed"
+        other = page.locator("article.beat").nth(at + 1).locator(".over", has_text=f"over the join with cut {at + 1}").count() if joined else 0
+        counted = page.locator("#fixes b").inner_text()
+        if found == 1:
+            chip.scroll_into_view_if_needed()
+            page.screenshot(path=str(out / "flow-3b-over.png"))
+            chip.locator("button").click()
+            page.wait_for_timeout(1500)
+        after = api("project/" + project_id)
+        left = [half(after["edl"]["beats"][i], edge) for i, edge in zip(takes, ("end", "start"))]
+        fixed = (after.get("changes") or {}).get("fixes")
+        chips = page.locator("article.beat .over").count()
+        uncovered = lambda view: (view.get("changes") or {}).get("uncovered", 0)
+        if ours:  # the test's own shot is a change until it is taken off
+            right = counted == str(was + len(takes)) and fixed == was
+        else:  # a shot of the first cut is a change once it is taken off; then it is put back, for the preview below
+            send(f"project/{project_id}/edl", {"edl": kept})
+            page.reload()
+            page.wait_for_selector("article.beat", timeout=60000)
+            back = (api("project/" + project_id).get("changes") or {}).get("fixes")
+            right = counted == str(was) and uncovered(after) == uncovered(board) + len(takes) and back == was
+        note("a shot over a take is listed on the board and can be taken off",
+             shot["name"] in listed and where in listed and other == (1 if joined else 0) and not any(left)
+             and chips == sum(len(cut.get("cutaways") or []) for cut in after["edl"]["beats"])
+             and right,
+             f"{'a shot of the test' if ours else 'a shot the first cut laid there'}: {listed!r}; changes {was} -> {counted} -> {fixed}; left over the takes: {left}")
+
     # 6. render a preview from the board
     began = time.time()
     page.locator("aside.side button.primary").first.click()

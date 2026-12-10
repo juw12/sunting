@@ -202,25 +202,45 @@ def unsayable(words: list[dict], language: str | None = None) -> list[bool]:
 # are enough: the last words, every one of them under 0.5, ending within a second of the end of the
 # recording and written faster than anyone talks. Sure words are kept however fast, and so are unsure
 # words there is time to say.
+#
+# A later field run heard the whole talk end on "research, and you're going to have to do that.": eight
+# made-up words in 0.48 s, and two of them ("to" 0.82, "to" 0.54) Whisper was sure of, so the rule above
+# stopped at the first and left only "do that." out. What gave the ending away was the clock: six of the
+# eight words were given no time at all. So an ending with sure words inside goes too when it starts on
+# an unsure word, is written faster than anyone talks, at least two thirds of it is unsure and at least
+# half of its words have no length. Tested on the words of that one run; a wrong ending Whisper is sure
+# of, with times that could be said, still gets through.
 ENDING_RUN = 3
 ENDING_GAP = 1.0
+ENDING_UNSURE = 2 / 3
+ENDING_TIMELESS = 0.5
+NO_TIME = 0.05
 
 
 def made_up_ending(words: list[dict], length: float, language: str | None = None) -> int:
     """How many words at the end are unsure and written faster than anyone can say them."""
     rate = SAYABLE_RATE_UNSPACED if (language or "") in UNSPACED else SAYABLE_RATE
+    if len(words) < ENDING_RUN or length - words[-1]["e"] >= ENDING_GAP:
+        return 0
+    doubt = lambda word: word.get("p", 1.0) < CUT_OFF_SURE
     unsure = 0
     for word in reversed(words):
-        if word.get("p", 1.0) >= CUT_OFF_SURE:
+        if not doubt(word):
             break
         unsure += 1
-    if unsure < ENDING_RUN or length - words[-1]["e"] >= ENDING_GAP:
-        return 0
     # the longest ending that is too fast: a slow unsure word before it stays
-    for count in range(unsure, ENDING_RUN - 1, -1):
-        if words[-1]["e"] - words[-count]["s"] < count / rate:
-            return count
-    return 0
+    plain = next((count for count in range(unsure, ENDING_RUN - 1, -1)
+                  if words[-1]["e"] - words[-count]["s"] < count / rate), 0)
+    # the same with sure words inside it, when the clock gives it away: most of its words have no length
+    mixed = 0
+    for count in range(len(words), max(plain, ENDING_RUN - 1), -1):
+        run = words[-count:]
+        if (doubt(run[0]) and run[-1]["e"] - run[0]["s"] < count / rate
+                and sum(map(doubt, run)) >= ENDING_UNSURE * count
+                and sum(word["e"] - word["s"] < NO_TIME for word in run) >= ENDING_TIMELESS * count):
+            mixed = count
+            break
+    return max(plain, mixed)
 
 
 # When a recording stops in the middle of a word, Whisper guesses the word from the piece it has, and is

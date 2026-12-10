@@ -73,12 +73,15 @@ def render_segment(project: dict, beat: dict, edl: dict, style: dict, mode: str,
     last = "m0"
     for number, cut in enumerate(beat.get("cutaways", []), 1):
         other = clips[cut["clip"]]
-        span = cut["out"] - cut["in"]
+        span = min(cut["out"] - cut["in"], length)
+        # a shot over an end of the take stays on that end however the take is trimmed afterwards
+        at = {"start": 0.0, "end": max(0.0, length - span)}.get(cut.get("edge"), cut["at"])
         inputs += ["-ss", f"{cut['in']:.3f}", "-t", f"{span:.3f}", "-i", other[source_key]]
-        graph.append(f"[{number}:v]{picture(other, 0.5)},setpts=PTS-STARTPTS+{cut['at']:.3f}/TB[c{number}]")
+        graph.append(f"[{number}:v]{picture(other, 0.5)},setpts=PTS-STARTPTS+{at:.3f}/TB[c{number}]")
         graph.append(
-            f"[{last}][c{number}]overlay=eof_action=pass:"
-            f"enable='between(t,{cut['at']:.3f},{cut['at'] + span:.3f})'[m{number}]"
+            # over the end of a take the shot must hold to the last frame: a frame short would flash the speaker before the join
+            f"[{last}][c{number}]overlay=eof_action={'repeat' if cut.get('edge') == 'end' else 'pass'}:"
+            f"enable='between(t,{at:.3f},{at + span:.3f})'[m{number}]"
         )
         last = f"m{number}"
     graph.append(f"[{last}]{','.join(look_filters(style, width, height))},tpad=stop_mode=clone:stop_duration=1[v]")
