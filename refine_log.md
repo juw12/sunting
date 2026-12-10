@@ -9,7 +9,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (103 by 0.10.0; 58 at the first release), the UI walk-through (45 checks), the phone page walk-through (11 checks)
+- [x] Tests (105 by 0.10.0; 58 at the first release), the UI walk-through (46 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
@@ -98,6 +98,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed (0.10.0): a new thought starts where the speaker changes clip or leaves more than 1.5 s of the recording between two kept sentences (`planner.THOUGHT_PAUSE`). Not measured on real diaries; it fits the one test card.
 - Assumed (0.10.0): a shot that was already shown may come back once between two thoughts (`planner.BACK = 1`), and the length asked for is a ceiling. A video shorter than its target is better than one padded with pieces of the same three clips. Juwen has not seen a short one yet.
 - Assumed (0.10.0): two language models that read a cut list and look at one still per cut are a usable stand-in for an editor's count until a person edits real footage. They cannot hear or see movement; treat their numbers as a direction, not a mark.
+- Assumed (0.10.0): the seventeenth fault is what the report of run 48465664601 says it is. The page was not seen on GitHub's machine. The report shows one call from the page and nothing told to it, the page's first question came 3.2 s after the start with ffmpeg ready a moment later, and a program that is still being written cannot be started on this PC (tried: `PermissionError`, WinError 32). A scanner holding the new file would give the same report and is covered by the same three changes.
 
 ## Rubric
 
@@ -323,6 +324,9 @@ Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro".
 - Assumed: moving one cut counts as one move (the cuts it jumped over are not counted), found with the longest run of cuts still in their first order.
 - Assumed: a change count is a fair stand-in for "fixes". It counts taste as well as faults and it does not see a cut that is wrong and left alone.
 - Not shown: a person's count on real footage. Where the 122 s went. Whether the thought rule and the ceiling suit a real diary: one synthetic test and one card, and a video that comes out a third shorter than asked may not be what Juwen wants.
+- The seventeenth fault, found on the full run after the merge with 0.9.0 (run 48465664601, 14 of 15 on GitHub's Windows machine; every other job green). The 14th check failed: the page was last told nothing. The report: `+3.2 s: the window's page called the editor`, one call (`/api/state`), `page_told: {}`, window state `window`. So the page's first question was never answered with the state. `server.state()` asks `doctor.check()`, which starts ffmpeg to ask whether it can draw titles; at 3.2 s `ffmpeg.exe` was being written by `fetch_ffmpeg` (`write_bytes` under its final name). Starting a file that is open for writing raises `PermissionError` on Windows (tried here with a copy of a system program held open: WinError 32). The server turns an `OSError` into a 400, the page's boot stopped at the first failed answer, and `draw()` was never called: the page stays on "Starting Sunting…".
+- Fixed three ways: `fetch_ffmpeg` writes `ffmpeg.exe.part` and `ffprobe.exe.part` and renames each when it is whole; `doctor.check()` answers `titles: False` when ffmpeg cannot be started, and `core.can_burn_titles()` no longer keeps a no from an ffmpeg that did not answer; the page asks its first question up to six times, 1.5 s apart, then writes what is wrong into the page. Two new tests (105; 103 and 2 skipped on the Mac), one new check in the click-through (46). In Edge on this PC against the real server: refused twice, the start page was drawn after 5.3 s; refused for good, the page said `Sunting could not start: … Close it and start it again.` after 8.5 s (`check\boot_again.py`, not in the repo).
+- Not shown: the fault itself on a screen. Whether the empty window of the released 0.8.1 on the office PC was this: there the page made no call at all, so I think not.
 
 ## Security
 
