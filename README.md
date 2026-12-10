@@ -241,7 +241,7 @@ All downloads are built by GitHub Actions from the release tag; `SHA256SUMS.txt`
 
 ```
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 110 tests on synthetic clips, a minute or two
+python -m pytest -q                 # 111 tests on synthetic clips, a minute or two
 python -m sunting serve --no-browser --port 8791
 python tests/ui_flow.py             # walks the whole app in Edge, 47 checks
 python tests/phone_flow.py          # walks the phone page at 390 px, 11 checks
