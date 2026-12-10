@@ -702,6 +702,32 @@ def test_the_end_of_a_sentence_is_never_used_without_its_beginning(project, monk
     assert seen, "no template used the second half, so nothing was checked"
 
 
+# ---------- 0.9.0: shots go between thoughts, not between a question and its answer
+def test_a_question_and_its_answer_are_not_parted_by_shots(project, monkeypatch):
+    shoot = json.loads(json.dumps(project))
+    talker = shoot["clips"][0]
+    talker.update(kind="talk", duration=20.0)
+    said = spoken("How can you get involved with all of this? I am so glad that you asked me that today.", 0.5, 0.3) \
+        + spoken("Later we all went outside to look at the bridge.", 12.0, 0.3)  # 5.6 s of nothing before it: a new thought
+    steady = [{"t": i * 0.25, "sharp": 80.0, "bright": 0.45, "clipped": 0.0, "motion": 0.01, "shift": 0.0} for i in range(80)]
+    real = analyze.load
+    monkeypatch.setattr(analyze, "load", lambda _project, clip_id: {"samples": steady, "speech": [[0.5, 6.0], [12.0, 15.0]], "segments": said}
+                        if clip_id == talker["id"] else real(project, clip_id))
+    edl = planner.plan(shoot, style.get_style("founder-pov"), planner.get_template("day-diary"), {})
+    beats = edl["beats"]
+    talk = [index for index, beat in enumerate(beats) if beat["type"] == "talk"]
+    assert len(talk) == 3, [beat["reason"] for beat in beats]
+    question, answer, later = talk
+    assert answer == question + 1, "a shot stands between the question and its answer"
+    between = beats[answer + 1:later]
+    assert between and all(beat["type"] == "broll" for beat in between) and len(between) <= max(planner.BETWEEN, len(shoot["clips"]) - 1)
+    assert beats[later + 1]["role"] == "outro", "the closing shot comes straight after the last line"
+    shown = [beat["clip"] for beat in between]
+    assert len(shown) - len(set(shown)) <= max(0, planner.BETWEEN - len(set(shown))), "a shot came back only to fill time"
+    assert planner.new_thought({"clip": "A", "line": 0, "part": 0, "in": 0, "out": 2}, {"clip": "B", "line": 0, "part": 0, "in": 0, "out": 2})
+    assert not planner.new_thought({"clip": "A", "line": 0, "part": 0, "in": 0, "out": 2}, {"clip": "A", "line": 0, "part": 1, "in": 5, "out": 7})
+
+
 # ---------- 0.5.0: title designs and captions that follow the voice
 DAY_MARKS = {
     "titles": [{"at": 0.2, "dur": 1.5, "text": "DAY 12", "sub": "9 DEC", "card": True},

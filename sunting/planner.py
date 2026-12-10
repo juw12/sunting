@@ -311,6 +311,19 @@ def untangle(beats: list[dict], day=lambda beat: "") -> list[dict]:
     return beats
 
 
+THOUGHT_PAUSE = 1.5  # seconds of the recording between two kept sentences after which the second is a new thought
+BETWEEN = 3  # shots at most between two thoughts
+
+
+def new_thought(before: dict, after: dict) -> bool:
+    """Is `after` the start of something new, so that shots may go in front of it?"""
+    if after["clip"] != before["clip"]:
+        return True
+    if after["part"] and after["line"] == before["line"]:
+        return False  # the second half of one sentence
+    return after["in"] - before["out"] > THOUGHT_PAUSE
+
+
 def plan(project: dict, style: dict, template: dict, params: dict | None = None) -> dict:
     """Build the edit: a list of beats (shots, talking takes, cards) that fits the template's length."""
     params = dict(params or {})
@@ -421,10 +434,18 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
             made = []
             if chosen:
                 slots = len(chosen)
-                # shots go between sentences, never between the two halves of one
-                gaps = [i for i in range(slots) if i + 1 == slots or not chosen[i + 1]["part"]
-                        or (chosen[i + 1]["clip"], chosen[i + 1]["line"]) != (chosen[i]["clip"], chosen[i]["line"])]
+                # Shots go between thoughts: where the clip changes or the talk really stops. A sentence that follows
+                # straight on (a question and its answer) stays with the one before it, and so do the two halves of one.
+                gaps = [i for i in range(slots - 1) if new_thought(chosen[i], chosen[i + 1])]
+                if index + 1 == len(template["sections"]) or not gaps:
+                    gaps.append(slots - 1)  # nothing closes the edit after the talk, or the talk is one thought
                 share = [0] * slots
+                # The target is a ceiling, not a quota. Every shot source may be shown once; a source comes back
+                # only while a gap has fewer than BETWEEN shots. Pieces that would only pad the talk are left out.
+                ranked = sorted(fill_windows, key=lambda w: w["score"], reverse=True)
+                once = list({w["clip"]: w for w in reversed(ranked)}.values())[::-1]
+                again = [w for w in ranked if not any(w is first for first in once)]
+                fill_windows = sorted((once + again)[:max(BETWEEN * len(gaps), len(once))], key=order)
                 for number in range(len(fill_windows)):
                     share[gaps[number % len(gaps)]] += 1
                 queue = list(fill_windows)

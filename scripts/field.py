@@ -14,6 +14,7 @@ Each command prints PASS / FAIL lines and a RESULT line, and exits 1 when a chec
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import re
 import shutil
@@ -449,6 +450,12 @@ def card(args) -> int:
     over = [cut for beat in talk for cut in beat.get("cutaways", [])]
     note("then the talk, with shots between the lines or over them", len(talk) >= 2 and len(between) + len(over) >= 1 and len(talk) + len(between) == len(body),
          f"{len(talk)} talk cuts, {len(between)} shots between, {len(over)} shots over the talk")
+    parted = [f"{a['id']} and {b['id']}" for a, b in zip(talk, talk[1:])
+              if a["clip"] == b["clip"] and b["in"] - a["out"] <= planner.THOUGHT_PAUSE and beats.index(b) != beats.index(a) + 1]
+    runs = [len(list(group)) for is_shot, group in itertools.groupby(body, key=lambda beat: beat["type"] == "broll") if is_shot]
+    note("no shot stands between a sentence and the one that follows straight on, and no run of shots is longer than the shots there are",
+         not parted and max(runs, default=0) <= max(planner.BETWEEN, len({beat["clip"] for beat in between})),
+         f"parted: {parted or 'none'}; runs of shots between the thoughts: {runs}")
     note("it closes on one shot", roles[-1] == "outro" and beats[-1]["type"] == "broll", roles[-3:])
     note("every cut says why it is there", all(beat.get("reason") for beat in beats), [beat["id"] for beat in beats if not beat.get("reason")])
     order = [(name_of(beat["clip"]), beat["in"]) for beat in talk]
