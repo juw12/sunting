@@ -140,8 +140,11 @@ def main() -> int:
     if os.name == "nt":
         # The window's engine (WebView2) is sent through a proxy that is not there, loopback included: the window
         # opens and its page cannot load. Nothing in the program is switched; this is the fault from outside.
+        # The engine gets a folder of its own for this start: with the folder of the start before, it joins the browser
+        # process that start left behind, which knows nothing of the proxy, and the page loads (seen in run 48448913666).
         empty_report = out / "window-empty.json"
-        nowhere = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>"}
+        nowhere = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>",
+                   "WEBVIEW2_USER_DATA_FOLDER": str(out / "window-empty-engine")}
         code, took = start(exe, [], {**environment, **nowhere, "SUNTING_WINDOW_TEST": str(empty_report)}, 400)
         empty = json.loads(empty_report.read_text(encoding="utf-8")) if empty_report.exists() else {}
         said = log.new()
