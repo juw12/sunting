@@ -103,6 +103,8 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed (0.11.0): on a card with few shots left, a short piece (2 s, else 1.2 s) may be picked only to cover a join.
 - Assumed (0.11.0): an ending is made up when it starts on an unsure word, runs faster than anyone talks, two thirds or more of it is unsure and half or more of its words have no length. The numbers come from one recorded ending of one English talk, checked against four recorded endings.
 - Assumed (0.11.1): on the two first starts where the page was left with its buttons off, the new ffmpeg did not answer because something held the file for a moment. Not seen; the report says only what the page was last told.
+- The 0.11.1 assumption was wrong (found with the released 0.11.1 on the office PC): ffmpeg had answered. The cause is in round 18.
+- Assumed (0.11.2): the two earlier cases on GitHub's Windows machine had the same cause as the one seen on the office PC. Their reports carry the same answer and no more.
 
 ## Rubric
 
@@ -363,9 +365,19 @@ Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro".
 - Assumed: the new ffmpeg did not answer because something held the file for a moment (a virus scanner is the usual one). The page on GitHub's machine was not seen and the program's log of that first start is not in the job's output; the report only says what the page was last told.
 - Not shown: the fix at work on the fault itself. It came twice in the runs of this check on GitHub's Windows machine and not in the others, so a green run of the packed program says little. What is shown is the page's behaviour for a made-up answer.
 
+### Round 18 - the released 0.11.1 on the office PC; the cause of the page that stayed "not ready" (0.11.2)
+
+- 0.11.1 was merged and released (seven downloads), then its Windows download was started on the office PC, the check that had not been run on 0.11.0. Result 14 of 15: the page was last told "not ready, nothing being fetched", `settling` false (`check\rel0111.txt`, `check\rel0111\out\window.json`). The first start took 182.8 s there.
+- So the assumption of round 17 was wrong: ffmpeg had answered. I had fixed a cause I had not seen.
+- The cause, seen: `check\first_start_race.py` runs the fetch from the source and asks `doctor.check()` the whole time. Asked every 2 s like the page, one run did not show it (`check\race-0111.txt`). Asked without a pause it did (`check\race-0111-fast.txt`): a question at +35.0 s, while ffmpeg.exe was in place and ffprobe.exe was not, took 2.8 s for the first look at the new ffmpeg; the fetch ended at +36.9 s; the answer was ffmpeg yes, ffprobe no, nothing being fetched. The page stops asking on that.
+- Fix: `doctor.check()` reads the fetch state before it looks at the tools. After it (`check\race-0112-fast.txt`): a question at +40.5 s took 1.3 s, the fetch ended at +41.7 s, the answer said "fetching", the next one "ready".
+- One new test (112), `test_a_fetch_that_ends_while_the_tools_are_looked_at_is_still_called_fetching`; on the 0.11.1 code it fails with `'' == 'fetching'` (`check\pytest-oldcheck-0112.txt`).
+- Not shown: that the two earlier cases on GitHub's machine had this cause (same words in their reports, nothing more). The page in that state was not seen; by its code it shows "ffmpeg is missing" and a Python command.
+- My mistake to keep in mind: two versions (0.10.0, 0.11.1) each fixed a cause that fitted the report and was never seen. The check that found the real one was a run on a second computer plus asking without a pause; both were cheap and came last.
+
 ## Security
 
-`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree, on the 0.5.1 tree, on the 0.5.3 tree, on the 0.7.1 tree (75 files there), on the 0.8.0 tree (77 files) on the 0.8.1, 0.8.2, 0.9.0 and 0.10.0 trees (79 files) and on the 0.11.0 and 0.11.1 trees (80 files). `secure.py settings`: ok.
+`secure.py audit --dir . --name juw12/sunting` (public mode): clean, 69 files, 2026-12-09, run again on 0.3.1, on 0.4.0, on the 0.5.0 tree, on the 0.5.1 tree, on the 0.5.3 tree, on the 0.7.1 tree (75 files there), on the 0.8.0 tree (77 files) on the 0.8.1, 0.8.2, 0.9.0 and 0.10.0 trees (79 files) and on the 0.11.0, 0.11.1 and 0.11.2 trees (80 files). `secure.py settings`: ok.
 
 ## Ship
 
@@ -406,13 +418,14 @@ After 0.3.1, on 2026-12-09:
 - 0.10.0 shipped: pull request #18 squashed to `6d59212`, tag v0.10.0. Tests on main: run 48477728462. Phone page: run 48477728427 (the live `sw.js` was not read after it). Release: run 48478725180, seven downloads. Field checks on main: run 48480402593, ended as failed: twelve jobs green, the speech job failed (the eighteenth fault, Round 16), and the packed-program job for an Intel Mac was cancelled because no machine took it, so that one never ran on the released 0.10.0. Not started again: the full run on main after 0.11.0 replaces it.
 - 0.11.0: pull request #20 (branch `join-cover`), commits `c2a7cb8`, `a77c638`, `715aee6`. Every field job on `c2a7cb8`: run 48485621573 (whole card 29 of 29; both Mac click-through jobs failed on my new check). Tests on the pull request: run 48485579464 (failed on Windows, 107 of 108, my new test), run 48489596350 (green), run 48492704122 on `715aee6` (109 on Windows; 107 and 2 skipped on the Mac). Speech check with the new ending rule: run 48489645800 (green). Click-through: run 48491229466 (failed, the lines I cut out), run 48492713273 on `715aee6` (47 of 47 in all three browsers). Tests on the pull request after the docs commit: run 48495173631.
 - 0.11.0 merged, not released: pull request #20 squashed to `0fb6d4a`, tag v0.11.0. Tests on main: run 48496214281. Phone page: run 48496214152 (the live `sw.js` said `sunting-phone-0.11.0`). Release: run 48496346729 stopped itself on the packed program on Windows, 14 of 15 (Round 17); nothing was published under v0.11.0. Profile README (juw12/juw12 `d642116`) and catalogue (juw12/projects `b5fc890`) say 109 tests; they said 99 until then, the 0.10.0 sync had not been done. `E:\Projects\sunting` is on `0fb6d4a`, `doctor` all ok.
-- 0.11.1: pull request #21 (branch `page-asks-again`), commits `e012079` and `fb07385`. Tests on the pull request: run 48501052808 failed on both systems, 109 of 110: a test of mine compared what the page is told word for word and did not know the new `settling`; run 48504159491 on `fb07385` green (111 on Windows; 109 and 2 skipped on the Mac). The whole test folder on this PC, for the first time in this run: 110 passed in 10 min 20 s on `e012079` (`check\pytest-all-0111.txt`). Click-through with the start-page check behind it: run 48501121715, 47 of 47 and the start page 15 of 15 in all three browsers. Packed program on the branch: run 48504153372, Windows 15 of 15 with "the page was last told: ready True, fetch ''". This paragraph was written before the merge; what came after is on the release page and in the runs of the repo.
+- 0.11.1: pull request #21 (branch `page-asks-again`), commits `e012079` and `fb07385`. Tests on the pull request: run 48501052808 failed on both systems, 109 of 110: a test of mine compared what the page is told word for word and did not know the new `settling`; run 48504159491 on `fb07385` green (111 on Windows; 109 and 2 skipped on the Mac). The whole test folder on this PC, for the first time in this run: 110 passed in 10 min 20 s on `e012079` (`check\pytest-all-0111.txt`). Click-through with the start-page check behind it: run 48501121715, 47 of 47 and the start page 15 of 15 in all three browsers. Packed program on the branch: run 48504153372, Windows 15 of 15 with "the page was last told: ready True, fetch ''". Tests on the docs commit `99d9b8f`: run 48505229338 green; the Mac jobs of run 48504153372: 15 of 15 on both kinds of Mac. Merged as `00e1c45`, tag `v0.11.1`. Release run 48506139069 green, seven downloads. Tests on main: run 48506101286 green. Phone page: run 48506101009, the live `sw.js` says `sunting-phone-0.11.1`. The released Windows program on the office PC: checksum as listed, 14 of 15 (round 18).
+- 0.11.2: branch `one-answer`. This paragraph was written before the merge; what came after is on the release page and in the runs of the repo.
 
 Not done: no Product Hunt or other launch post, no demo video.
 
 ## Stop
 
-Stopped: needs Juwen for his own a6400 clips (written before 0.11.1 was merged; the Handoff below says what is left). The score is 7.50 (mean of three council runs on v7, which covers 0.8.1 to 0.10.0), under the rubric's 9.0. 0.11.0 and 0.11.1 have not been judged. What is left in the Handoff needs a person, a device or footage that is not on this computer; a higher number without those would be a number I made up.
+Stopped: needs Juwen for his own a6400 clips (written before 0.11.2 was merged; the Handoff below says what is left). The score is 7.50 (mean of three council runs on v7, which covers 0.8.1 to 0.10.0), under the rubric's 9.0. 0.11.0, 0.11.1 and 0.11.2 have not been judged. What is left in the Handoff needs a person, a device or footage that is not on this computer; a higher number without those would be a number I made up.
 
 ## Handoff
 
