@@ -151,9 +151,12 @@ def window_report(window, target: str, wait: float = 60.0, first: str = "") -> d
     if first:
         # A page that loaded while ffmpeg was on its way was told so. Only by asking again, by itself, does it
         # learn how that ended. What it was last told is the proof that it is not left showing the old state.
-        # Its first question may still be on its way to an answer (the first look at a new ffmpeg takes seconds).
-        patient = time.time() + 20
-        while time.time() < patient and (not server.PAGE_TOLD or server.PAGE_TOLD.get("fetch") == "fetching"):
+        # Its first question may still be on its way to an answer (the first look at a new ffmpeg takes seconds),
+        # and a new ffmpeg may not answer at once: then the page was told so and asks again every two seconds.
+        patient = time.time() + 45
+        while time.time() < patient and (
+            not server.PAGE_TOLD or server.PAGE_TOLD.get("fetch") == "fetching" or server.PAGE_TOLD.get("settling")
+        ):
             time.sleep(0.5)
         seen["page_told"] = dict(server.PAGE_TOLD)
     settled = time.time() + 3

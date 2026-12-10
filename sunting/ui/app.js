@@ -184,18 +184,26 @@ function newsDialog() {
 // What the start page says while ffmpeg is not there. The app window fetches it by itself, so it never asks
 // anyone to type a command; the page in a browser has a terminal next to it and does.
 function toolsNote(doctor) {
+  if (doctor.settling) return S.toolsSilent ? "ffmpeg is here but does not start. Close Sunting and start it again." : "Checking ffmpeg. The buttons switch on when it answers.";
   if (doctor.ffmpeg && doctor.titles === false) return "This ffmpeg cannot draw titles (no libass). On a Mac: brew install ffmpeg-full, then start Sunting again.";
   if (doctor.fetch === "fetching") return "Getting ffmpeg (about 100 MB, once). The buttons switch on when it is here.";
   if (doctor.fetch === "failed") return `ffmpeg is missing and could not be fetched: ${String(doctor.fetch_note).replace(/\.$/, "")}. Then start Sunting again.`;
   return "ffmpeg is missing. Close this, run: python -m sunting doctor --fix";
 }
+// A new ffmpeg may not answer the first time it is asked (seen twice on a first start: the fetch had ended, the
+// page asked once, was told "not ready" and stayed there with its buttons off). So after the fetch the page
+// goes on asking while ffmpeg is there and has not answered, for a minute at most, then says so.
 async function followTools() {
-  while (S.boot.doctor.fetch === "fetching") {
+  let silent = 0;
+  while (S.boot.doctor.fetch === "fetching" || (S.boot.doctor.settling && !S.toolsSilent)) {
     await sleep(2000);
     const now = (await api("state")).doctor;
     if (now.fetch === "fetching") continue;
+    silent = now.settling ? silent + 1 : 0;
+    S.toolsSilent = silent >= 30;
+    const before = toolsNote(S.boot.doctor) + S.boot.doctor.ready;
     S.boot.doctor = now;
-    if (!S.project) draw();
+    if (!S.project && before !== toolsNote(now) + now.ready) draw();
   }
 }
 

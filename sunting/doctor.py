@@ -40,6 +40,9 @@ def check() -> dict:
         status["titles"] = bool(status["ffmpeg"]) and core.can_burn_titles()
     except OSError:  # it is there but cannot be started this moment: the page gets an answer and asks again
         status["titles"] = False
+    # ffmpeg is there and has not answered yet (new on the disk, or held by a scanner for a moment): not a no.
+    # The page shows that it is being looked at and asks again (seen twice on a first start).
+    status["settling"] = bool(status["ffmpeg"]) and status["ffmpeg"] not in core._TITLES
     status["ready"] = bool(status["ffmpeg"] and status["ffprobe"] and status["opencv"] and status["titles"])
     status["fetch"], status["fetch_note"] = FETCH["state"], FETCH["note"]
     return status
