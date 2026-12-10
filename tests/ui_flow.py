@@ -212,6 +212,76 @@ with sync_playwright() as play:
     note("a cut plays in place from its own start", spot[1] >= 2 and spot[0] >= start - 0.05, f"at {spot[0]:.2f} s, cut starts {start} s")
     # 5b. scrub: every frame of the cut under one slider; the frame shown can become the cut's start
     board = api("project/" + project_id)
+    cut = board["edl"]["beats"][0]
+    rate = next(clip["fps"] for clip in board["clips"] if clip["id"] == cut["clip"])
+    slider = page.locator("article.beat").nth(0).locator(".scrub input[type=range]")
+    target = int(slider.evaluate("(el) => Number(el.value)")) + 2
+    slider.evaluate("(el, frame) => { el.value = frame; el.dispatchEvent(new Event('input', {bubbles: true})); }", target)
+    shown = [0, True, False, ""]
+    for _ in range(20):
+        page.wait_for_timeout(500)
+        shown = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentTime, v.seeking || Boolean(v.dataset.busy), v.paused, document.querySelector('article.beat .scrub .at').textContent, v.dataset.heard || '']; }")
+        if not shown[1] and shown[2]:
+            break
+    exact = abs(shown[0] - (target + 0.5) / rate) < 0.5 / rate
+    note("the slider stops on the exact frame asked for", exact and shown[2] and f"frame {target}" in shown[3], f"{shown[0]:.3f} s, {shown[3]}")
+    note("a short piece of the sound plays at that frame, then the picture is back on it", shown[4] == str(target) and exact, f"heard at frame {shown[4] or 'none'}")
+    page.locator("article.beat").nth(0).get_by_text("Start here").click()
+    page.wait_for_timeout(1300)
+    moved_in = api("project/" + project_id)["edl"]["beats"][0]["in"]
+    page.locator("#undo").click()
+    page.wait_for_timeout(1300)
+    back_in = api("project/" + project_id)["edl"]["beats"][0]["in"]
+    note("the frame shown becomes the cut's start, and Undo takes it back", abs(moved_in - target / rate) < 0.0011 and back_in == cut["in"], f"{cut['in']} -> {moved_in} -> {back_in}")
+    # 5c. the same slider with the look on: the frames come from a graded file made for this stretch
+    first_frame = int(max(0.0, cut["in"] - 1) * rate + 0.5)
+    state = "() => { const v = document.querySelector('article.beat video'); return [v.currentSrc, v.currentTime, v.seeking || Boolean(v.dataset.busy), v.paused, v.videoWidth, v.videoHeight]; }"
+
+    def settled(want):
+        got = ["", 0, True, False, 0, 0]
+        for _ in range(60):  # the graded stretch is made on the first ask
+            page.wait_for_timeout(500)
+            got = page.evaluate(state)
+            if want in got[0] and not got[2] and got[3]:
+                break
+        return got
+
+    target = int(slider.evaluate("(el) => Number(el.value)"))  # Undo drew the board again, so the slider is back on the cut's start
+    page.locator("article.beat").nth(0).locator('button[data-scrub="look"]').click()
+    graded = settled("/cuts/s")
+    pressed = page.evaluate("() => [...document.querySelectorAll('button[data-scrub=\"look\"]')].map((b) => b.getAttribute('aria-pressed'))")
+    frame = api("project/" + project_id)["edl"]
+    upright = frame["height"] > frame["width"]
+    on_frame = abs(graded[1] - (target - first_frame + 0.5) / rate) < 0.5 / rate
+    note("scrubbing with the look shows the same frame, graded and in the export's shape",
+         "/cuts/s" in graded[0] and on_frame and graded[3] and (graded[5] > graded[4]) == upright and set(pressed) == {"true"},
+         f"{graded[1]:.3f} s into the graded stretch for frame {target}, {graded[4]}x{graded[5]}")
+    slider.evaluate("(el, frame) => { el.value = frame; el.dispatchEvent(new Event('input', {bubbles: true})); }", target + 3)
+    page.wait_for_timeout(300)
+    stepped = settled("/cuts/s")
+    note("the graded slider moves frame by frame in the same file", stepped[0] == graded[0] and abs(stepped[1] - graded[1] - 3 / rate) < 0.5 / rate,
+         f"{graded[1]:.3f} -> {stepped[1]:.3f} s for 3 frames at {rate} fps")
+    page.locator("article.beat").nth(0).locator('button[data-scrub="look"]').click()
+    plain = settled("/proxies/")
+    note("turning the look off goes back to the camera's own picture on the same frame",
+         "/proxies/" in plain[0] and abs(plain[1] - (target + 3 + 0.5) / rate) < 0.5 / rate, f"{plain[1]:.3f} s")
+    page.locator("article.beat").nth(0).locator("button.look").click()
+    seen = ["", 0, 0, 0]
+    for _ in range(40):  # the cut is made on the first ask, which takes a few seconds on a busy machine
+        page.wait_for_timeout(500)
+        seen = page.evaluate("() => { const v = document.querySelector('article.beat video'); return [v.currentSrc, v.readyState, v.videoWidth, v.videoHeight]; }")
+        if "/cuts/" in seen[0] and seen[1] >= 2:
+            break
+    note("a cut plays with its look, in the export's shape", "/cuts/" in seen[0] and seen[1] >= 2 and (seen[3] > seen[2]) == upright, f"{seen[2]}x{seen[3]}")
+    page.screenshot(path=str(out / "flow-3-board.png"))
+
+    # 5d. a shot that lies over the join of two takes is listed on both of them, and one click takes it off both
+    def send(path, body):
+        request = urllib.request.Request(address + "api/" + path, data=json.dumps(body).encode(), method="PUT",
+                                         headers={"X-Sunting-Token": token, "Content-Type": "application/json"})
+        return urllib.request.urlopen(request, timeout=20).status
+
+    board = api("project/" + project_id)
     cuts = board["edl"]["beats"]
     kept = json.loads(json.dumps(board["edl"]))
     was = (board.get("changes") or {}).get("fixes")
@@ -256,17 +326,19 @@ with sync_playwright() as play:
         left = [half(after["edl"]["beats"][i], edge) for i, edge in zip(takes, ("end", "start"))]
         fixed = (after.get("changes") or {}).get("fixes")
         chips = page.locator("article.beat .over").count()
-        # the test's own shot is a change until it is taken off; a shot of the first cut is a change once it is
-        before, then = (was + len(takes), was) if ours else (was, was + len(takes))
-        if not ours:  # put the first cut's shot back: the preview below is rendered from the board
+        uncovered = lambda view: (view.get("changes") or {}).get("uncovered", 0)
+        if ours:  # the test's own shot is a change until it is taken off
+            right = counted == str(was + len(takes)) and fixed == was
+        else:  # a shot of the first cut is a change once it is taken off; then it is put back, for the preview below
             send(f"project/{project_id}/edl", {"edl": kept})
             page.reload()
             page.wait_for_selector("article.beat", timeout=60000)
-            then = then if (api("project/" + project_id).get("changes") or {}).get("fixes") == was else -1
+            back = (api("project/" + project_id).get("changes") or {}).get("fixes")
+            right = counted == str(was) and uncovered(after) == uncovered(board) + len(takes) and back == was
         note("a shot over a take is listed on the board and can be taken off",
              shot["name"] in listed and where in listed and other == (1 if joined else 0) and not any(left)
              and chips == sum(len(cut.get("cutaways") or []) for cut in after["edl"]["beats"])
-             and counted == str(before) and fixed == then,
+             and right,
              f"{'a shot of the test' if ours else 'a shot the first cut laid there'}: {listed!r}; changes {was} -> {counted} -> {fixed}; left over the takes: {left}")
 
     # 6. render a preview from the board
