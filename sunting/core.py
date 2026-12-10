@@ -70,8 +70,10 @@ def can_burn_titles() -> bool:
     """True when this ffmpeg has the ass filter (libass). Built-in titles and captions need it."""
     path = tool("ffmpeg")
     if path not in _TITLES:
-        listing = run([path, "-hide_banner", "-filters"], check=False).stdout
-        _TITLES[path] = any(line.split()[1:2] == ["ass"] for line in listing.splitlines())
+        asked = run([path, "-hide_banner", "-filters"], check=False)
+        if asked.returncode != 0:  # it did not answer: say no for now, and ask again next time
+            return False
+        _TITLES[path] = any(line.split()[1:2] == ["ass"] for line in asked.stdout.splitlines())
     return _TITLES[path]
 
 

@@ -147,6 +147,9 @@ with sync_playwright() as play:
     page.wait_for_selector("article.beat", timeout=60000)
     beats = page.locator("article.beat").count()
     note("building the edit opens the board with cuts", beats >= 5, f"{beats} cuts")
+    fresh = api("project/" + project_id).get("changes") or {}
+    note("a new edit starts with nothing changed after the first cut", fresh.get("fixes") == 0 and fresh.get("first") == beats
+         and page.locator("#fixes b").inner_text() == "0", f"{fresh.get('line')}; the board shows {page.locator('#fixes b').inner_text()}")
 
     # 5. board edits, saved automatically
     before = api("project/" + project_id)["edl"]["beats"]
@@ -163,6 +166,10 @@ with sync_playwright() as play:
     note("Drop is saved", after[2].get("enabled") is False)
     note("trim is saved", abs(after[0]["out"] - before[0]["out"] - 0.2) < 0.011, f'{before[0]["out"]} -> {after[0]["out"]}')
     note("title text is saved", (after[0].get("title") or {}).get("text") == "typed in the board", (after[0].get("title") or {}).get("text"))
+    counted = api("project/" + project_id).get("changes") or {}
+    note("the board counts what I changed after the first cut: one cut dropped, one trimmed and retitled; a Good mark is no change",
+         counted.get("fixes") == 2 and counted.get("dropped") == 1 and counted.get("trimmed") == 1 and counted.get("reworded") == 1
+         and page.locator("#fixes b").inner_text() == "2", f"{counted.get('line')}; the board shows {page.locator('#fixes b').inner_text()}")
     page.locator("article.beat").nth(0).locator('button[title^="End 0.2 s earlier"]').click(modifiers=["Shift"])
     page.wait_for_timeout(1300)
     framed = api("project/" + project_id)["edl"]
@@ -311,6 +318,11 @@ with sync_playwright() as play:
     page.wait_for_selector("text=Title engine")
     engines = page.locator("main").inner_text()
     note("export lists the three title engines", all(name in engines for name in ("Built-in", "Remotion", "HyperFrames")))
+    said = page.locator("#first-cut").inner_text() if page.locator("#first-cut").count() else ""
+    final = api("project/" + project_id).get("changes") or {}
+    listed = page.locator("ul.renders").inner_text()
+    note("the export page says how far the edit is from the first cut, and so does the render",
+         bool(final) and said == final.get("line", "") + "." and f"{renders[-1].get('fixes')} change" in listed, f"{said} / {listed[:90]!r}")
     page.screenshot(path=str(out / "flow-5-export.png"))
 
     # 8. phone width
@@ -321,6 +333,28 @@ with sync_playwright() as play:
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         note(f"no sideways scroll at 390 px on {step}", overflow <= 0, f"{overflow} px")
         page.screenshot(path=str(out / f"flow-phone-{step.split()[0].lower()}.png"))
+
+    # 9. a first question that gets an error (seen while ffmpeg was being written) is asked again
+    refused = []
+
+    def refuse_twice(route):
+        if len(refused) < 2:
+            refused.append(route.request.url)
+            route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "ffmpeg cannot be started yet"}))
+        else:
+            route.continue_()
+
+    second = browser.new_page(viewport={"width": 1440, "height": 900})
+    second.route("**/api/state", refuse_twice)
+    second.goto(address, timeout=15000)
+    try:
+        second.wait_for_selector("text=New project", timeout=20000)
+        drawn = True
+    except Exception:
+        drawn = False
+    note("a first question that gets an error is asked again, and the start page is drawn",
+         drawn and len(refused) == 2, f"{len(refused)} refused; the page says {second.locator('#app').inner_text()[:60]!r}")
+    second.close()
     browser.close()
 
 real = [p for p in problems if "/media/" not in p]

@@ -507,6 +507,14 @@ function saveBoard() {
   S.saveTimer = setTimeout(guard(async () => {
     const saved = await api(`project/${S.project.id}/edl`, { edl: S.project.edl }, "PUT");
     S.project.summary = saved.summary;
+    S.project.changes = saved.changes;
+    const cell = document.querySelector("#fixes b");
+    if (cell && saved.changes) {
+      cell.textContent = saved.changes.fixes;
+      cell.parentNode.title = saved.changes.line;
+    }
+    const told = document.getElementById("first-cut");
+    if (told && saved.changes) told.textContent = saved.changes.line + ".";
   }), 500);
 }
 function changed() {
@@ -879,7 +887,8 @@ function viewBoard() {
         h("div", {}, h("b", {}, sum.beats), h("span", {}, "cuts kept")),
         h("div", {}, h("b", {}, sum.pace.toFixed(0)), h("span", {}, "cuts per minute")),
         h("div", {}, h("b", {}, `${sum.ok}/${sum.beats}`), h("span", {}, "marked good")),
-        h("div", {}, h("b", {}, sum.flag), h("span", {}, "to fix"))),
+        h("div", {}, h("b", {}, sum.flag), h("span", {}, "to fix")),
+        S.project.changes ? h("div", { id: "fixes", title: S.project.changes.line }, h("b", {}, S.project.changes.fixes), h("span", {}, "changed by you")) : null),
       h("div", { class: "row" },
         h("button", { class: "ghost", id: "undo", disabled: !S.undo.length, title: "Undo the last change (Ctrl+Z)", onclick: undoBoard }, "Undo"),
         h("button", { class: "ghost", id: "redo", disabled: !S.redo.length, title: "Redo (Ctrl+Y)", onclick: redoBoard }, "Redo"),
@@ -919,7 +928,8 @@ function viewExport() {
   });
   return h("div", {},
     h("div", { class: "head" },
-      h("div", {}, h("h2", {}, "Export"), h("p", { class: "muted" }, `${clock(sum.seconds)} · ${sum.beats} cuts · ${sum.ok} marked good, ${sum.flag} to fix`)),
+      h("div", {}, h("h2", {}, "Export"), h("p", { class: "muted" }, `${clock(sum.seconds)} · ${sum.beats} cuts · ${sum.ok} marked good, ${sum.flag} to fix`),
+        S.project.changes ? h("p", { class: "muted", id: "first-cut" }, S.project.changes.line + ".") : null),
       h("button", { class: "ghost", onclick: guard(() => api(`project/${S.project.id}/open`, {})) }, "Open the renders folder")),
     h("div", { class: "split" },
       h("div", { class: "panel stack player" },
@@ -928,7 +938,7 @@ function viewExport() {
           : h("p", { class: "muted" }, "Nothing rendered yet."),
         renders.length ? h("ul", { class: "renders" }, renders.map((render) => h("li", {},
           h("span", {}, h("strong", {}, render.id), " ", h("span", { class: "tag" + (render.mode === "final" ? " hot" : "") }, render.mode), " ",
-            h("span", { class: "mono muted" }, `${render.seconds} s · ${render.size_mb} MB · ${render.engine} · ${render.at}`)),
+            h("span", { class: "mono muted" }, `${render.seconds} s · ${render.size_mb} MB · ${render.engine} · ${render.at}${render.fixes === undefined ? "" : ` · ${render.fixes} change${render.fixes === 1 ? "" : "s"}`}`)),
           h("button", { class: "small" + (shown && shown.id === render.id ? " on" : ""), onclick: () => { S.pick = render.id; draw(); } }, "Watch")))) : null),
       h("div", { class: "panel stack" },
         h("h3", {}, "Quality"),
@@ -956,10 +966,25 @@ document.addEventListener("keydown", (event) => {
     redoBoard();
   }
 });
-guard(async () => {
-  await refresh();
-  const wanted = location.hash.slice(1);
-  if (wanted && S.boot.projects.some((project) => project.id === wanted)) await openProject(wanted);
-  else draw();
-  await followTools();
+// The page's first question can get an error for a moment (seen on a first start, while ffmpeg was being
+// written). Left at that, the page stayed on "Starting Sunting…" for good. It asks again, then says what is wrong.
+async function firstState() {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await refresh(); } catch (error) {
+      if (attempt >= 6) {
+        root.replaceChildren(h("p", { class: "boot" }, `Sunting could not start: ${error.message}. Close it and start it again.`));
+        throw error;
+      }
+      await sleep(1500);
+    }
+  }
+}
+(async () => {
+  try { await firstState(); } catch (error) { return; }
+  await guard(async () => {
+    const wanted = location.hash.slice(1);
+    if (wanted && S.boot.projects.some((project) => project.id === wanted)) await openProject(wanted);
+    else draw();
+    await followTools();
+  })();
 })();

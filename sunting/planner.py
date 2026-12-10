@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
 import numpy as np
@@ -311,6 +311,19 @@ def untangle(beats: list[dict], day=lambda beat: "") -> list[dict]:
     return beats
 
 
+THOUGHT_PAUSE = 1.5  # seconds of the recording between two kept sentences after which the second is a new thought
+BACK = 1  # shots the viewer has already seen that may come back between two thoughts
+
+
+def new_thought(before: dict, after: dict) -> bool:
+    """Is `after` the start of something new, so that shots may go in front of it?"""
+    if after["clip"] != before["clip"]:
+        return True
+    if after["part"] and after["line"] == before["line"]:
+        return False  # the second half of one sentence
+    return after["in"] - before["out"] > THOUGHT_PAUSE
+
+
 def plan(project: dict, style: dict, template: dict, params: dict | None = None) -> dict:
     """Build the edit: a list of beats (shots, talking takes, cards) that fits the template's length."""
     params = dict(params or {})
@@ -421,12 +434,29 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
             made = []
             if chosen:
                 slots = len(chosen)
-                # shots go between sentences, never between the two halves of one
-                gaps = [i for i in range(slots) if i + 1 == slots or not chosen[i + 1]["part"]
-                        or (chosen[i + 1]["clip"], chosen[i + 1]["line"]) != (chosen[i]["clip"], chosen[i]["line"])]
+                # Shots go between thoughts: where the clip changes or the talk really stops. A sentence that follows
+                # straight on (a question and its answer) stays with the one before it, and so do the two halves of one.
+                gaps = [i for i in range(slots - 1) if new_thought(chosen[i], chosen[i + 1])]
+                if index + 1 == len(template["sections"]) or not gaps:
+                    gaps.append(slots - 1)  # nothing closes the edit after the talk, or the talk is one thought
                 share = [0] * slots
-                for number in range(len(fill_windows)):
+                # The target is a ceiling, not a quota. A shot the viewer has not seen yet is shown once. One that the
+                # opening or the close already showed, or a second piece of one, comes back only where a gap would
+                # otherwise have nothing: BACK of them, no more. Pieces that would only pad the talk are left out.
+                ranked = sorted(fill_windows, key=lambda w: w["score"], reverse=True)
+                once = list({w["clip"]: w for w in reversed(ranked)}.values())[::-1]
+                shown = Counter(b["clip"] for made_so_far in parts.values() for b in made_so_far if b["type"] == "broll")
+                fresh = [w for w in once if w["clip"] not in shown]
+                # of the shots seen before, the one seen least often comes back first
+                seen = sorted((w for w in once if w["clip"] in shown), key=lambda w: shown[w["clip"]]) \
+                    + [w for w in ranked if not any(w is first for first in once)]
+                for number in range(len(fresh)):
                     share[gaps[number % len(gaps)]] += 1
+                bare = [gap for gap in gaps if not share[gap]]
+                back = seen[:BACK * len(bare)]
+                for number in range(len(back)):
+                    share[bare[number % len(bare)]] += 1
+                fill_windows = sorted(fresh + back, key=order)
                 queue = list(fill_windows)
                 for take, extra in zip(chosen, share):
                     beat = talk(take)
@@ -486,3 +516,81 @@ def summary(edl: dict) -> dict:
         "cuts_per_min": round(cuts / total * 60, 1) if total else 0,
         "talk_seconds": round(sum(beat_length(b) for b in live if b["type"] == "talk"), 1),
     }
+
+
+def beat_text(beat: dict) -> str:
+    """Every word a viewer reads on this cut: the card, the title, the captions."""
+    title = beat.get("title") or {}
+    words = [beat.get("text", ""), beat.get("sub", ""), title.get("text", ""), title.get("sub", "")] if beat["type"] == "card" \
+        else [title.get("text", ""), title.get("sub", "")]
+    words += [phrase.get("text", "") for phrase in beat.get("phrases", [])]
+    return "|".join(str(word).strip() for word in words)
+
+
+def first_cut(edl: dict) -> list[dict]:
+    """The cut list as the planner made it, kept small, so that what a person changes afterwards can be counted."""
+    kept = []
+    for beat in edl["beats"]:
+        if not beat.get("enabled", True):
+            continue
+        row = {"id": beat["id"], "type": beat["type"], "text": beat_text(beat)}
+        if beat["type"] == "card":
+            row["dur"] = round(float(beat["dur"]), 2)
+        else:
+            row.update({"clip": beat["clip"], "in": round(float(beat["in"]), 2), "out": round(float(beat["out"]), 2)})
+        kept.append(row)
+    return kept
+
+
+def in_order(positions: list[int]) -> int:
+    """How many of these are already in rising order (the longest run that needs no move)."""
+    import bisect
+
+    tails: list[int] = []
+    for position in positions:
+        spot = bisect.bisect_left(tails, position)
+        if spot == len(tails):
+            tails.append(position)
+        else:
+            tails[spot] = position
+    return len(tails)
+
+
+def changes(first: list[dict] | None, edl: dict | None) -> dict | None:
+    """What a person changed after the planner's first cut. One cut counts once, however much was done to it.
+
+    dropped: a cut of the first cut that is gone or switched off.   added: a cut the planner did not make.
+    swapped: another shot in its place.   trimmed: the same shot, a different start or end (or card length).
+    reworded: a title, card or caption text was edited.   moved: cuts that had to move to get today's order.
+    Marks (good / to fix) and notes are not changes. None for an edit made before this was kept.
+    """
+    if not first or not edl:
+        return None
+    before = {row["id"]: row for row in first}
+    now = [beat for beat in edl["beats"] if beat.get("enabled", True)]
+    seen = {beat["id"] for beat in now}
+    count = {"dropped": sum(1 for row in first if row["id"] not in seen), "added": 0, "swapped": 0, "trimmed": 0, "reworded": 0}
+    touched = 0
+    for beat in now:
+        row = before.get(beat["id"])
+        if row is None:
+            count["added"] += 1
+            continue
+        if beat["type"] == "card":
+            swapped, trimmed = False, abs(float(beat["dur"]) - row.get("dur", 0)) > 0.005
+        else:
+            swapped = beat["clip"] != row.get("clip")
+            trimmed = not swapped and (abs(float(beat["in"]) - row["in"]) > 0.005 or abs(float(beat["out"]) - row["out"]) > 0.005)
+        reworded = beat_text(beat) != row["text"]
+        count["swapped"] += swapped
+        count["trimmed"] += trimmed
+        count["reworded"] += reworded
+        touched += bool(swapped or trimmed or reworded)
+    order = {row["id"]: position for position, row in enumerate(first)}
+    stayed = [order[beat["id"]] for beat in now if beat["id"] in order]
+    count["moved"] = len(stayed) - in_order(stayed)
+    fixes = count["dropped"] + count["added"] + touched + count["moved"]
+    said = ", ".join(f"{number} {name}" for name, number in count.items() if number)
+    line = f"{fixes} change{'' if fixes == 1 else 's'} to the first cut of {len(first)} cuts ({said})" if fixes \
+        else f"Nothing changed: this is the first cut of {len(first)} cuts as it was planned"
+    return dict(count, fixes=fixes, first=len(first), line=line)

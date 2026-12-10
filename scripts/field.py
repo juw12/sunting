@@ -14,6 +14,7 @@ Each command prints PASS / FAIL lines and a RESULT line, and exits 1 when a chec
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import re
 import shutil
@@ -449,6 +450,23 @@ def card(args) -> int:
     over = [cut for beat in talk for cut in beat.get("cutaways", [])]
     note("then the talk, with shots between the lines or over them", len(talk) >= 2 and len(between) + len(over) >= 1 and len(talk) + len(between) == len(body),
          f"{len(talk)} talk cuts, {len(between)} shots between, {len(over)} shots over the talk")
+    parted = [f"{a['id']} and {b['id']}" for a, b in zip(talk, talk[1:])
+              if a["clip"] == b["clip"] and b["in"] - a["out"] <= planner.THOUGHT_PAUSE and beats.index(b) != beats.index(a) + 1]
+    runs = [len(list(group)) for is_shot, group in itertools.groupby(body, key=lambda beat: beat["type"] == "broll") if is_shot]
+    seen = {beat["clip"] for beat in beats if beat["role"] in ("hook", "outro") and beat["type"] == "broll"}
+    padding, came_back = [], 0
+    for beat in body:
+        if beat["type"] != "broll":
+            came_back = 0
+            continue
+        if beat["clip"] in seen:
+            came_back += 1
+            if came_back > planner.BACK:
+                padding.append(beat["id"])
+        seen.add(beat["clip"])
+    note("no shot stands between a sentence and the one that follows straight on, and a shot seen before comes back once between two thoughts at most",
+         not parted and not padding,
+         f"parted: {parted or 'none'}; shots that only fill time: {padding or 'none'}; runs of shots between the thoughts: {runs}")
     note("it closes on one shot", roles[-1] == "outro" and beats[-1]["type"] == "broll", roles[-3:])
     note("every cut says why it is there", all(beat.get("reason") for beat in beats), [beat["id"] for beat in beats if not beat.get("reason")])
     order = [(name_of(beat["clip"]), beat["in"]) for beat in talk]

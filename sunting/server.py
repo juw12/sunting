@@ -60,6 +60,7 @@ def project_view(project: dict) -> dict:
         "id": project["id"], "name": project["name"], "footage": project["footage"], "clips": clips,
         "style": project.get("style"), "template": project.get("template"), "params": project.get("params", {}),
         "whisper": project.get("whisper", "base"), "edl": edl, "summary": planner.summary(edl) if edl else None,
+        "changes": planner.changes(project.get("first_cut"), edl),
         "renders": [dict(r, file=Path(r["path"]).name) for r in project.get("renders", [])],
         "job": job.public() if job else None,
     }
@@ -439,6 +440,7 @@ class Handler(BaseHTTPRequestHandler):
             params = {key: clean_text(value, 400) for key, value in (data.get("params") or {}).items() if re.fullmatch(r"[a-z_]{1,20}", str(key))}
             project["style"], project["template"], project["params"] = look["id"], template["id"], params
             project["edl"] = planner.plan(project, look, template, params)
+            project["first_cut"] = planner.first_cut(project["edl"])  # what is changed after this is counted
             core.save_project(project)
             return self.send_json(project_view(project))
         if action == "edl":

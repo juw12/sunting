@@ -36,7 +36,10 @@ def check() -> dict:
     status["opencv"] = have("cv2")
     status["node"] = shutil.which("node") or ""
     status["data"] = str(core.data_root())
-    status["titles"] = bool(status["ffmpeg"]) and core.can_burn_titles()
+    try:
+        status["titles"] = bool(status["ffmpeg"]) and core.can_burn_titles()
+    except OSError:  # it is there but cannot be started this moment: the page gets an answer and asks again
+        status["titles"] = False
     status["ready"] = bool(status["ffmpeg"] and status["ffprobe"] and status["opencv"] and status["titles"])
     status["fetch"], status["fetch_note"] = FETCH["state"], FETCH["note"]
     return status
@@ -61,7 +64,11 @@ def fetch_ffmpeg(echo=print) -> str:
                 for member in bundle.namelist():
                     leaf = Path(member).name
                     if leaf in ("ffmpeg.exe", "ffprobe.exe"):
-                        (bin_dir / leaf).write_bytes(bundle.read(member))
+                        # Under another name until it is whole: the start page asks for ffmpeg while this runs,
+                        # and a program that is still being written cannot be started (seen on a first start).
+                        part = bin_dir / (leaf + ".part")
+                        part.write_bytes(bundle.read(member))
+                        os.replace(part, bin_dir / leaf)
             archive.unlink()
             echo(f"ffmpeg ready in {bin_dir}")
             return str(bin_dir)

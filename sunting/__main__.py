@@ -20,6 +20,7 @@ def edit(args) -> int:
     params = {"day": args.day, "title": args.title, "outro": args.outro, "music": args.music, "target": args.seconds}
     project["style"], project["template"], project["params"] = look["id"], template["id"], params
     project["edl"] = planner.plan(project, look, template, params)
+    project["first_cut"] = planner.first_cut(project["edl"])
     core.save_project(project)
     print(planner.summary(project["edl"]))
     record = render.render(project, look, job, "final" if args.final else "preview", args.engine)

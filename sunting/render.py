@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import color, core, engines
-from .planner import beat_length
+from .planner import beat_length, changes
 from .style import look_filters, transform_filters
 
 
@@ -443,6 +443,9 @@ def render(project: dict, style: dict, job: core.Job, mode: str = "preview", eng
         "style": style["name"], "at": time.strftime("%Y-%m-%d %H:%M"),
         "size_mb": round(target.stat().st_size / 1e6, 1),
     }
+    counted = changes(project.get("first_cut"), edl)
+    if counted:  # how far this version is from the planner's first cut
+        record["fixes"] = counted["fixes"]
     project.setdefault("renders", []).append(record)
     core.save_project(project)
     return record
