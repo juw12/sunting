@@ -185,6 +185,34 @@ def test_an_ffmpeg_that_did_not_answer_is_not_called_missing_or_without_titles(m
     assert status["ffmpeg"] == "" and status["settling"] is False and status["ready"] is False
 
 
+def test_a_fetch_that_ends_while_the_tools_are_looked_at_is_still_called_fetching(monkeypatch):
+    """The cause of the page that stayed "not ready" after a first start (0.10.0, 0.11.0, 0.11.1). The page asked
+    while ffmpeg.exe was in place and ffprobe.exe was not. The first look at the new ffmpeg took 2.8 s, the fetch
+    ended inside them, and the answer said: ffprobe missing, nothing being fetched. True of no moment."""
+    here = {"ffmpeg": "bin/ffmpeg.exe", "ffprobe": ""}
+
+    def tool(name):
+        if not here[name]:
+            raise core.ToolMissing(name)
+        return here[name]
+
+    def first_look():  # the fetch ends while ffmpeg is asked what it can do
+        here["ffprobe"] = "bin/ffprobe.exe"
+        doctor.FETCH.update(state="", note="")
+        return True
+
+    monkeypatch.setattr(doctor, "FETCH", {"state": "fetching", "note": ""})
+    monkeypatch.setattr(doctor, "have", lambda module: True)
+    monkeypatch.setattr(core, "tool", tool)
+    monkeypatch.setattr(core, "_TITLES", {"bin/ffmpeg.exe": True})
+    monkeypatch.setattr(core, "can_burn_titles", first_look)
+    told = doctor.check()
+    assert told["ffprobe"] == "" and told["ready"] is False
+    assert told["fetch"] == "fetching"  # so the page asks again
+    again = doctor.check()
+    assert again["ready"] is True and again["fetch"] == ""
+
+
 def test_the_start_page_is_told_what_happens_to_ffmpeg(monkeypatch):
     monkeypatch.setattr(doctor, "FETCH", {"state": "", "note": ""})
     assert doctor.check()["fetch"] == ""

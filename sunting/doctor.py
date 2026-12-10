@@ -25,6 +25,10 @@ def have(module: str) -> bool:
 
 def check() -> dict:
     """What works right now. Used by the CLI and by the app's status strip."""
+    # How the fetch stands is read first. The first look at a new ffmpeg takes seconds, and the fetch can end in
+    # them: an answer with "ffprobe missing" from before and "nothing being fetched" from after is true of no
+    # moment, and the start page stopped asking on it (seen with the released 0.11.1 on an office PC).
+    fetch, note = FETCH["state"], FETCH["note"]
     status = {}
     for name in ("ffmpeg", "ffprobe"):
         try:
@@ -44,7 +48,7 @@ def check() -> dict:
     # The page shows that it is being looked at and asks again (seen twice on a first start).
     status["settling"] = bool(status["ffmpeg"]) and status["ffmpeg"] not in core._TITLES
     status["ready"] = bool(status["ffmpeg"] and status["ffprobe"] and status["opencv"] and status["titles"])
-    status["fetch"], status["fetch_note"] = FETCH["state"], FETCH["note"]
+    status["fetch"], status["fetch_note"] = fetch, note
     return status
 
 
