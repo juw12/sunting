@@ -333,6 +333,28 @@ with sync_playwright() as play:
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         note(f"no sideways scroll at 390 px on {step}", overflow <= 0, f"{overflow} px")
         page.screenshot(path=str(out / f"flow-phone-{step.split()[0].lower()}.png"))
+
+    # 9. a first question that gets an error (seen while ffmpeg was being written) is asked again
+    refused = []
+
+    def refuse_twice(route):
+        if len(refused) < 2:
+            refused.append(route.request.url)
+            route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": "ffmpeg cannot be started yet"}))
+        else:
+            route.continue_()
+
+    second = browser.new_page(viewport={"width": 1440, "height": 900})
+    second.route("**/api/state", refuse_twice)
+    second.goto(address, timeout=15000)
+    try:
+        second.wait_for_selector("text=New project", timeout=20000)
+        drawn = True
+    except Exception:
+        drawn = False
+    note("a first question that gets an error is asked again, and the start page is drawn",
+         drawn and len(refused) == 2, f"{len(refused)} refused; the page says {second.locator('#app').inner_text()[:60]!r}")
+    second.close()
     browser.close()
 
 real = [p for p in problems if "/media/" not in p]

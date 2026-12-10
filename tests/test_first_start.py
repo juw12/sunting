@@ -120,6 +120,46 @@ def test_ffmpeg_is_fetched_through_the_download_that_tries_again(monkeypatch, tm
     assert (tmp_path / "bin" / "ffmpeg.exe").read_bytes() == b"ffmpeg" and (tmp_path / "bin" / "ffprobe.exe").read_bytes() == b"ffprobe"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="ffmpeg is fetched by the program on Windows only")
+def test_ffmpeg_is_never_there_under_its_name_before_it_is_whole(monkeypatch, tmp_path):
+    """The start page asks for ffmpeg while it is fetched. A program that is still being written cannot be started."""
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as bundle:
+        bundle.writestr("build/bin/ffmpeg.exe", b"ffmpeg" * 1000)
+        bundle.writestr("build/bin/ffprobe.exe", b"ffprobe" * 1000)
+    monkeypatch.setattr(core, "data_root", lambda: tmp_path)
+    monkeypatch.setattr(core, "open_url", lambda request, timeout=30: Reply(packed.getvalue()))
+    moved, put_in_place = [], os.replace
+
+    def replace(source, target):
+        # The moment before a tool gets its name: it is whole under the other name, and not there under its own.
+        moved.append((os.path.basename(source), os.path.basename(target), os.path.getsize(source), os.path.exists(target)))
+        put_in_place(source, target)
+
+    monkeypatch.setattr(doctor.os, "replace", replace)
+    doctor.fetch_ffmpeg(lambda line: None)
+    assert sorted(moved) == [("ffmpeg.exe.part", "ffmpeg.exe", 6000, False), ("ffprobe.exe.part", "ffprobe.exe", 7000, False)]
+    assert sorted(path.name for path in (tmp_path / "bin").iterdir()) == ["ffmpeg.exe", "ffprobe.exe"]
+
+
+def test_the_start_page_gets_an_answer_while_ffmpeg_cannot_be_started(monkeypatch):
+    """Seen on a first start: the page asked while ffmpeg.exe was being written, got an error and stayed empty."""
+    from sunting import server
+
+    def in_use(*_, **__):
+        raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+
+    works = core.run
+    monkeypatch.setattr(core, "_TITLES", {})
+    monkeypatch.setattr(core, "run", in_use)
+    monkeypatch.setattr(server, "PAGE_TOLD", {})
+    told = server.state()["doctor"]
+    assert told["ffmpeg"] and told["titles"] is False and told["ready"] is False
+    assert server.PAGE_TOLD["ready"] is False
+    monkeypatch.setattr(core, "run", works)  # a moment later it can be started: the no was not kept
+    assert doctor.check()["titles"] is True and doctor.check()["ready"] is True
+
+
 def test_the_start_page_is_told_what_happens_to_ffmpeg(monkeypatch):
     monkeypatch.setattr(doctor, "FETCH", {"state": "", "note": ""})
     assert doctor.check()["fetch"] == ""

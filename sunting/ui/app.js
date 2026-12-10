@@ -966,10 +966,25 @@ document.addEventListener("keydown", (event) => {
     redoBoard();
   }
 });
-guard(async () => {
-  await refresh();
-  const wanted = location.hash.slice(1);
-  if (wanted && S.boot.projects.some((project) => project.id === wanted)) await openProject(wanted);
-  else draw();
-  await followTools();
+// The page's first question can get an error for a moment (seen on a first start, while ffmpeg was being
+// written). Left at that, the page stayed on "Starting Sunting…" for good. It asks again, then says what is wrong.
+async function firstState() {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await refresh(); } catch (error) {
+      if (attempt >= 6) {
+        root.replaceChildren(h("p", { class: "boot" }, `Sunting could not start: ${error.message}. Close it and start it again.`));
+        throw error;
+      }
+      await sleep(1500);
+    }
+  }
+}
+(async () => {
+  try { await firstState(); } catch (error) { return; }
+  await guard(async () => {
+    const wanted = location.hash.slice(1);
+    if (wanted && S.boot.projects.some((project) => project.id === wanted)) await openProject(wanted);
+    else draw();
+    await followTools();
+  })();
 })();
