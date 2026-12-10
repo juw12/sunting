@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0 - 2026-12-10
+
+A shot you have seen before lies over the join of two takes, and the talk goes on under it.
+
+- Why: after 0.10.0 two language models, asked to act as an editor on the first cut of the test card, both still named the shot that stood between the two takes: the viewer had seen it in the opening, and it stopped the talk a second time.
+- What changed: where two takes meet and no new shot is left for the gap, a shot seen before no longer stands between them. It lies over the join: up to one second over the end of the first take and the same over the start of the next, cut on a whole frame, while the talk runs on under it. Each of the two takes keeps at least one second of the speaker. Where a take is too short for that, or after the last take, nothing changes.
+- On a thin card, where no piece as long as the other shots is left, the join gets a shorter piece (1.2 to 2 seconds). The opening and the close choose their shots first, so the join never takes theirs.
+- A talking clip's own silent part can still stand between two takes when the clip is mostly silence (under four tenths talk): that is counted as a new shot, as before.
+- On the Review Board every take lists the shots that lie over it ("C0003.MP4 over the join with cut 6 · 1.0 s") with a × to take the shot off. Taking a shot off a join takes both halves. In the count of what you changed this is "uncovered". First cuts kept before 0.11.0 do not say what lay over a take, so for them it stays 0.
+- The pace number (cuts per minute) on the board and in the plan now counts picture changes: a shot over the middle of a take is two, one over an end is one, and a join that a shot lies across is none.
+- Export: a shot over the end of a take holds to the last frame before the join, so the speaker cannot flash for one frame between the two halves. The end of a take can be trimmed and the shot stays on it.
+- Three new tests (108), one new check in the click-through of the editor (47) and one new check of the whole card (29).
+- Not known: if a person likes it. The rule comes from the remarks of two models that saw stills and words, not from an editor who watched it play. Tested on made-up takes and one sample card.
+
 ## 0.10.0 - 2026-12-10
 
 The editor counts what you change after its first cut, and puts shots between thoughts.

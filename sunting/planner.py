@@ -313,6 +313,14 @@ def untangle(beats: list[dict], day=lambda beat: "") -> list[dict]:
 
 THOUGHT_PAUSE = 1.5  # seconds of the recording between two kept sentences after which the second is a new thought
 BACK = 1  # shots the viewer has already seen that may come back between two thoughts
+COVER = 1.0  # seconds: the longest a shot lies over each side of the join between two takes
+FACE = 1.0  # seconds of the speaker that stay in view in a take that has a shot over one of its ends
+
+
+def cover_half(window: dict, fps: int) -> float:
+    """How long a shot lies over each side of a join: half of it, COVER at most, in whole frames. 0 when that is too short to read."""
+    half = int(min((window["out"] - window["in"]) / 2, COVER) * fps + 1e-6) / fps
+    return round(half, 3) if half >= 0.5 else 0.0
 
 
 def new_thought(before: dict, after: dict) -> bool:
@@ -350,6 +358,7 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
     lengths = {"montage": pace["montage"], "broll": pace["broll"]}
 
     takes = picker.takes(style)
+    fps = timeline_fps(clips.values())
     beats: list[dict] = []
 
     def shot(window: dict, role: str) -> dict:
@@ -454,17 +463,46 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
                     share[gaps[number % len(gaps)]] += 1
                 bare = [gap for gap in gaps if not share[gap]]
                 back = seen[:BACK * len(bare)]
-                for number in range(len(back)):
-                    share[bare[number % len(bare)]] += 1
-                fill_windows = sorted(fresh + back, key=order)
+                # A shot the viewer has seen already does not stop the talk a second time. Where two takes meet it lies
+                # over the join, half on the end of one and half on the start of the next, and the talk goes on under
+                # it. After the last take, or where a take is too short to lose an end, it stands between as before.
+                over, between, hidden = {}, [], Counter()
+                faces = lambda gap, half: all(chosen[i]["out"] - chosen[i]["in"] - hidden[i] - half >= FACE for i in (gap, gap + 1))
+                placed = [(bare[number % len(bare)], window) for number, window in enumerate(back)]
+                served = {gap for gap, _ in placed}
+                # On a thin card no piece as long as this section's shots may be left for a gap. A join needs less:
+                # twice COVER at most. (The opening and the close have chosen their shots already.)
+                for gap in bare:
+                    if gap not in served and gap + 1 < slots and faces(gap, 0.5):
+                        piece = picker.broll(max(1.2, min(length, 2 * COVER)), 1) or picker.broll(1.2, 1)
+                        placed += [(gap, dict(window, short=True)) for window in piece]
+                for gap, window in placed:
+                    if gap in over:
+                        continue  # one shot over a join is enough: a second one would stop the talk after all
+                    half = cover_half(window, fps) if gap + 1 < slots and not share[gap] else 0.0
+                    if half and faces(gap, half):
+                        over[gap] = (window, half)
+                        hidden.update({gap: half, gap + 1: half})
+                    elif not window.get("short"):  # a short piece was only picked to lie over a join
+                        share[gap] += 1
+                        between.append(window)
+                fill_windows = sorted(fresh + between, key=order)
                 queue = list(fill_windows)
-                for take, extra in zip(chosen, share):
+                for number, (take, extra) in enumerate(zip(chosen, share)):
                     beat = talk(take)
                     length_take = take["out"] - take["in"]
+                    if number - 1 in over:
+                        window, half = over[number - 1]
+                        beat["cutaways"].append({"clip": window["clip"], "in": round(window["in"] + half, 2),
+                                                 "out": round(window["in"] + 2 * half, 2), "at": 0.0, "edge": "start"})
                     if cut_windows and length_take > pace["cutaway_every"] + 1.5:
                         window = cut_windows.pop(0)
                         span = round(min(window["out"] - window["in"], length_take - 3.0), 2)
                         beat["cutaways"].append({"clip": window["clip"], "in": window["in"], "out": round(window["in"] + span, 2), "at": 2.0})
+                    if number in over:
+                        window, half = over[number]
+                        beat["cutaways"].append({"clip": window["clip"], "in": window["in"], "out": round(window["in"] + half, 2),
+                                                 "at": round(length_take - half, 2), "edge": "end"})
                     made.append(beat)
                     for _ in range(extra):
                         made.append(shot(queue.pop(0), "broll"))
@@ -495,7 +533,7 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
         beat.setdefault("status", "")
         beat.setdefault("note", "")
     edl = {
-        "aspect": aspect, "width": width, "height": height, "fps": timeline_fps(clips.values()),
+        "aspect": aspect, "width": width, "height": height, "fps": fps,
         "style": style["id"], "template": template["id"], "target": target, "beats": beats,
         "music": {"path": music, "offset": grid["offset"] if grid else 0.0, "bpm": grid["bpm"] if grid else 0},
     }
@@ -506,10 +544,23 @@ def beat_length(beat: dict) -> float:
     return float(beat["dur"]) if beat["type"] == "card" else round(beat["out"] - beat["in"], 3)
 
 
+def picture_changes(live: list[dict]) -> int:
+    """How often the picture changes. A shot over the middle of a take is two changes, one over an end is one,
+    and a join that one shot lies across is none: the picture changes before it and after it, not at it."""
+    edges = lambda beat, edge: [cut for cut in beat.get("cutaways", []) if cut.get("edge") == edge]
+    cuts = max(0, len(live) - 1)
+    for beat in live:
+        cuts += sum(1 if cut.get("edge") else 2 for cut in beat.get("cutaways", []))
+    for a, b in zip(live, live[1:]):
+        if any(end["clip"] == start["clip"] for end in edges(a, "end") for start in edges(b, "start")):
+            cuts -= 1
+    return cuts
+
+
 def summary(edl: dict) -> dict:
     live = [b for b in edl["beats"] if b.get("enabled", True)]
     total = sum(beat_length(b) for b in live)
-    cuts = max(0, len(live) - 1) + sum(2 * len(b.get("cutaways", [])) for b in live)
+    cuts = picture_changes(live)
     return {
         "seconds": round(total, 1),
         "beats": len(live),
@@ -527,6 +578,11 @@ def beat_text(beat: dict) -> str:
     return "|".join(str(word).strip() for word in words)
 
 
+def shots_over(beat: dict) -> list[list]:
+    """The shots that lie over a take: which clip, from where to where, and over which part of the take."""
+    return [[cut["clip"], round(float(cut["in"]), 2), round(float(cut["out"]), 2), cut.get("edge") or "middle"] for cut in beat.get("cutaways", [])]
+
+
 def first_cut(edl: dict) -> list[dict]:
     """The cut list as the planner made it, kept small, so that what a person changes afterwards can be counted."""
     kept = []
@@ -538,6 +594,8 @@ def first_cut(edl: dict) -> list[dict]:
             row["dur"] = round(float(beat["dur"]), 2)
         else:
             row.update({"clip": beat["clip"], "in": round(float(beat["in"]), 2), "out": round(float(beat["out"]), 2)})
+            if beat["type"] == "talk":
+                row["over"] = shots_over(beat)
         kept.append(row)
     return kept
 
@@ -562,6 +620,7 @@ def changes(first: list[dict] | None, edl: dict | None) -> dict | None:
     dropped: a cut of the first cut that is gone or switched off.   added: a cut the planner did not make.
     swapped: another shot in its place.   trimmed: the same shot, a different start or end (or card length).
     reworded: a title, card or caption text was edited.   moved: cuts that had to move to get today's order.
+    uncovered: a shot that lay over a take was taken off (first cuts kept before 0.11.0 do not say which lay there).
     Marks (good / to fix) and notes are not changes. None for an edit made before this was kept.
     """
     if not first or not edl:
@@ -569,7 +628,7 @@ def changes(first: list[dict] | None, edl: dict | None) -> dict | None:
     before = {row["id"]: row for row in first}
     now = [beat for beat in edl["beats"] if beat.get("enabled", True)]
     seen = {beat["id"] for beat in now}
-    count = {"dropped": sum(1 for row in first if row["id"] not in seen), "added": 0, "swapped": 0, "trimmed": 0, "reworded": 0}
+    count = {"dropped": sum(1 for row in first if row["id"] not in seen), "added": 0, "swapped": 0, "trimmed": 0, "reworded": 0, "uncovered": 0}
     touched = 0
     for beat in now:
         row = before.get(beat["id"])
@@ -582,10 +641,12 @@ def changes(first: list[dict] | None, edl: dict | None) -> dict | None:
             swapped = beat["clip"] != row.get("clip")
             trimmed = not swapped and (abs(float(beat["in"]) - row["in"]) > 0.005 or abs(float(beat["out"]) - row["out"]) > 0.005)
         reworded = beat_text(beat) != row["text"]
+        uncovered = "over" in row and not swapped and shots_over(beat) != row["over"]
         count["swapped"] += swapped
         count["trimmed"] += trimmed
         count["reworded"] += reworded
-        touched += bool(swapped or trimmed or reworded)
+        count["uncovered"] += uncovered
+        touched += bool(swapped or trimmed or reworded or uncovered)
     order = {row["id"]: position for position, row in enumerate(first)}
     stayed = [order[beat["id"]] for beat in now if beat["id"] in order]
     count["moved"] = len(stayed) - in_order(stayed)

@@ -624,11 +624,22 @@ function matchPanel(look) {
       h("button", { id: "match-measure", onclick: measure }, "Measure now"),
       h("button", { id: "match-tune", disabled: Boolean(S.job), onclick: tune }, "Match my footage")));
 }
+function pictureChanges(live) {
+  // the planner's count (planner.picture_changes): a shot over the middle of a take is two changes, one over an end
+  // is one, and a join that one shot lies across is none
+  const edges = (beat, edge) => (beat.cutaways || []).filter((cut) => cut.edge === edge);
+  let cuts = Math.max(0, live.length - 1);
+  for (const beat of live) for (const cut of beat.cutaways || []) cuts += cut.edge ? 1 : 2;
+  live.forEach((beat, index) => {
+    const next = live[index + 1];
+    if (next && edges(beat, "end").some((end) => edges(next, "start").some((start) => start.clip === end.clip))) cuts -= 1;
+  });
+  return cuts;
+}
 function summarise() {
   const live = S.project.edl.beats.filter((beat) => beat.enabled);
   const total = live.reduce((sum, beat) => sum + beatLength(beat), 0);
-  const cuts = Math.max(0, live.length - 1) + live.reduce((sum, beat) => sum + 2 * (beat.cutaways || []).length, 0);
-  return { seconds: total, beats: live.length, pace: total ? cuts / total * 60 : 0, ok: live.filter((beat) => beat.status === "ok").length,
+  return { seconds: total, beats: live.length, pace: total ? pictureChanges(live) / total * 60 : 0, ok: live.filter((beat) => beat.status === "ok").length,
     flag: live.filter((beat) => beat.status === "flag").length };
 }
 function playCut(video, beat) {
@@ -818,6 +829,26 @@ function beatCard(beat, index, at) {
   const mark = (status) => () => { beat.status = beat.status === status ? "" : status; changed(); };
   const text = (holder, key, placeholder, label) => h("input", { type: "text", value: holder[key] || "", placeholder, "aria-label": label,
     "data-key": `${beat.id}.${label}`, onchange: (event) => { holder[key] = event.target.value; changed(); } });
+  // the shots that lie over this take while the talk goes on under them; each can be taken off
+  const overs = (beat.cutaways || []).map((cut) => {
+    const where = cut.edge || "middle";
+    const step = cut.edge === "end" ? 1 : cut.edge === "start" ? -1 : 0;
+    // a shot over a join is one shot in two halves: the other half lies on the take next to this one
+    let other = step ? index + step : -1;
+    while (step && beats[other] && !beats[other].enabled) other += step;
+    const half = (take) => (take && take.cutaways || []).find((part) => part.clip === cut.clip && part.edge === (step > 0 ? "start" : "end"));
+    const joined = step && half(beats[other]) ? other : -1;
+    const shot = clipOf(cut.clip);
+    const off = () => {
+      if (joined >= 0) beats[joined].cutaways = beats[joined].cutaways.filter((part) => part !== half(beats[joined]));
+      beat.cutaways = beat.cutaways.filter((part) => part !== cut);
+      changed();
+    };
+    return h("span", { class: "over" },
+      `${shot ? shot.name : "a shot"} over the ${joined >= 0 ? `join with cut ${joined + 1}` : where} · ${(cut.out - cut.in).toFixed(1)} s`,
+      h("button", { title: joined >= 0 ? "Take this shot off both takes: the speaker stays in view" : "Take this shot off: the speaker stays in view",
+        "aria-label": `Take the shot over the ${where} off cut ${index + 1}`, onclick: off }, "×"));
+  });
   let picture;
   let scrub = null;
   if (beat.type === "card") {
@@ -850,6 +881,7 @@ function beatCard(beat, index, at) {
         h("strong", {}, clip ? clip.name : "Title card"),
         h("span", { class: "mono muted" }, clip ? `${beat.in.toFixed(2)}–${beat.out.toFixed(2)} · ${beatLength(beat).toFixed(1)} s` : `${beat.dur.toFixed(1)} s`)),
       h("p", { class: "why" }, "Why: " + beat.reason),
+      overs.length ? h("div", { class: "overs" }, overs) : null,
       edits.length ? h("div", { class: "edit" }, edits) : null,
       h("div", { class: "tools" },
         h("button", { class: "small" + (beat.status === "ok" ? " on" : ""), "aria-pressed": beat.status === "ok", onclick: mark("ok") }, "✓ Good"),

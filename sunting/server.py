@@ -125,7 +125,8 @@ def clean_edl(project: dict, data: dict) -> dict:
                     for p in (raw.get("phrases") or [])[:60] if isinstance(p, dict)
                 ]
                 beat["cutaways"] = [
-                    {"clip": c["clip"], "in": round(float(c["in"]), 2), "out": round(float(c["out"]), 2), "at": round(float(c.get("at", 2.0)), 2)}
+                    {"clip": c["clip"], "in": round(float(c["in"]), 2), "out": round(float(c["out"]), 2), "at": round(float(c.get("at", 2.0)), 2),
+                     **({"edge": c["edge"]} if c.get("edge") in ("start", "end") else {})}
                     for c in (raw.get("cutaways") or [])[:4] if isinstance(c, dict) and c.get("clip") in clips
                 ]
         beats.append(beat)

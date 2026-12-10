@@ -275,6 +275,49 @@ with sync_playwright() as play:
     note("a cut plays with its look, in the export's shape", "/cuts/" in seen[0] and seen[1] >= 2 and (seen[3] > seen[2]) == upright, f"{seen[2]}x{seen[3]}")
     page.screenshot(path=str(out / "flow-3-board.png"))
 
+    # 5d. a shot that lies over the join of two takes is listed on both of them, and one click takes it off both
+    def send(path, body):
+        request = urllib.request.Request(address + "api/" + path, data=json.dumps(body).encode(), method="PUT",
+                                         headers={"X-Sunting-Token": token, "Content-Type": "application/json"})
+        return urllib.request.urlopen(request, timeout=20).status
+
+    board = api("project/" + project_id)
+    cuts = board["edl"]["beats"]
+    was = (board.get("changes") or {}).get("fixes")
+    bare = lambda cut: cut["type"] == "talk" and cut["enabled"] and not cut.get("cutaways")
+    at = next((i for i in range(len(cuts) - 1) if bare(cuts[i]) and bare(cuts[i + 1])), None)
+    if at is None:
+        at = next((i for i in range(len(cuts)) if bare(cuts[i])), None)
+        joined = False
+    else:
+        joined = True
+    if at is None:
+        note("a shot over a take is listed on the board and can be taken off", False, "this edit has no talk cut without a shot over it")
+    else:
+        shot = next(clip for clip in board["clips"] if clip["kind"] != "talk")
+        cuts[at]["cutaways"] = [{"clip": shot["id"], "in": 0.2, "out": 0.8, "at": 0.0, "edge": "end"}]
+        if joined:
+            cuts[at + 1]["cutaways"] = [{"clip": shot["id"], "in": 0.8, "out": 1.4, "at": 0.0, "edge": "start"}]
+        send(f"project/{project_id}/edl", {"edl": board["edl"]})
+        page.reload()
+        page.wait_for_selector("article.beat", timeout=60000)
+        chip = page.locator("article.beat").nth(at).locator(".over")
+        listed = chip.inner_text() if chip.count() == 1 else f"{chip.count()} listed"
+        other = page.locator("article.beat").nth(at + 1).locator(".over").count() if joined else 0
+        counted = page.locator("#fixes b").inner_text()
+        chip.scroll_into_view_if_needed()
+        page.screenshot(path=str(out / "flow-3b-over.png"))
+        chip.locator("button").click()
+        page.wait_for_timeout(1500)
+        after = api("project/" + project_id)
+        left = [after["edl"]["beats"][i].get("cutaways") for i in ((at, at + 1) if joined else (at,))]
+        where = f"over the join with cut {at + 2}" if joined else "over the end"
+        note("a shot over a take is listed on the board and can be taken off",
+             shot["name"] in listed and where in listed and other == (1 if joined else 0) and not any(left)
+             and page.locator("article.beat .over").count() == sum(len(cut.get("cutaways") or []) for cut in after["edl"]["beats"])
+             and counted == str(was + (2 if joined else 1)) and (after.get("changes") or {}).get("fixes") == was,
+             f"{listed!r}; changes {was} -> {counted} -> {(after.get('changes') or {}).get('fixes')}; left over the takes: {left}")
+
     # 6. render a preview from the board
     began = time.time()
     page.locator("aside.side button.primary").first.click()
