@@ -15,7 +15,8 @@ developer certificate: on another Mac, right-click the app and choose Open the f
 
 An ffmpeg packed inside is passed on to whoever gets the app, so its papers go in with it
 (Contents/Resources/ffmpeg-licences): its licence, its build settings and, for a Homebrew build, every library
-it was linked with: version, licence, where the source is, and the licence files Homebrew keeps for it.
+it was linked with: version, licence, where the source is, and the licence files Homebrew keeps for it (taken
+from the library's source where Homebrew keeps none).
 """
 
 from __future__ import annotations
@@ -63,6 +64,36 @@ DMG = {"arm64": "Sunting-macOS-AppleSilicon.dmg", "x86_64": "Sunting-macOS-Intel
 PAPERS = ("LICEN", "COPYING", "NOTICE", "COPYRIGHT")  # what the names of the licence files in a Homebrew package hold
 
 
+def papers_from_source(link: str, into: Path) -> list[str]:
+    """The licence files out of a library's source archive, for the few libraries whose Homebrew package brings none
+    (Homebrew keeps only files with the usual names: glib has a folder LICENSES, leptonica a leptonica-license.txt).
+    Returns what was written, as paths inside `into`; nothing when the link is no archive or cannot be read."""
+    import io
+    import tarfile
+    import urllib.request
+
+    if not link.endswith((".tar.gz", ".tgz", ".tar.xz", ".tar.bz2")):
+        return []
+    found = []
+    try:
+        with urllib.request.urlopen(link, timeout=120) as answer:
+            data = answer.read()
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            for member in archive:
+                parts = Path(member.name).parts[1:]  # without the archive's own top folder
+                if not member.isfile() or member.size > 1_000_000 or not parts or len(parts) > 2:
+                    continue
+                if not any(word in parts[0].upper() for word in PAPERS):  # a licence file at the top, or a file in a licence folder
+                    continue
+                target = into.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.extractfile(member).read())
+                found.append("/".join(parts))
+    except Exception as problem:  # no network, a link that moved: the sheet then says there are none
+        print(f"licence files from {link}: {problem}")
+    return sorted(found)
+
+
 def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
     """Put the papers of the packed ffmpeg into the app and say what was found. See the top of this file."""
     folder = app / "Contents" / "Resources" / "ffmpeg-licences"
@@ -97,10 +128,15 @@ def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
             # The source link is Homebrew's for its current recipe; when that is another version, the sheet says so.
             stable = entry["versions"]["stable"]
             version = keg.name if keg.is_dir() and keg.parent.name == name else stable
+            source = entry["urls"]["stable"]["url"]
+            files, taken = [paper.name for paper in papers], ""
+            if not files:
+                files = papers_from_source(source, folder / name)
+                taken = "source" if files else ""
             inside["libraries"].append({"name": name, "version": version, "licence": entry.get("license") or "",
-                                        "homepage": entry.get("homepage") or "", "source": entry["urls"]["stable"]["url"],
+                                        "homepage": entry.get("homepage") or "", "source": source,
                                         "source_is_for": "" if version.split("_")[0] == stable else stable,
-                                        "licence_files": [paper.name for paper in papers]})
+                                        "licence_files": files, "licence_files_from": taken})
         inside["libraries"].sort(key=lambda lib: lib["name"] != formula)  # ffmpeg itself first, the rest as Homebrew names them
         # Homebrew builds its packages for the macOS it runs on, so the libraries inside need that macOS or a newer one.
         inside["needs_macos"] = platform.mac_ver()[0].split(".")[0] + ".0"
@@ -117,6 +153,8 @@ def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
                   "Where the source of each one is (name, version, licence, source):", ""]
         lines += [f"{lib['name']}  {lib['version']}  {lib['licence'] or 'see its licence files'}  {lib['source']}"
                   + (f"  (this link is for {lib['source_is_for']}; the history of its recipe has the one for {lib['version']})" if lib["source_is_for"] else "")
+                  + ("  (Homebrew's package brings no licence file; the ones here are from this source)" if lib["licence_files_from"] else "")
+                  + ("  (no licence file in Homebrew's package or at the top of its source)" if not lib["licence_files"] else "")
                   for lib in inside["libraries"]]
         lines += ["", "If one of these links no longer works, write to https://github.com/juw12/sunting/issues."]
     (folder / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
