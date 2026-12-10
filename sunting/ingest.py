@@ -208,6 +208,26 @@ def describe(path: Path) -> dict:
     }
 
 
+def write_thumb(clip: dict, proxy: Path | str, target: Path) -> None:
+    """One still of the clip, a third of the way in, in the colour the clip is read as."""
+    core.ffmpeg(
+        [
+            "-ss", f"{clip['duration'] / 3:.2f}", "-i", str(proxy),
+            "-frames:v", "1", "-q:v", "4",
+            "-vf", ",".join(["scale=-2:270", *color.filters(clip["transform"], clip.get("primaries", ""))]), str(target),
+        ]
+    )
+
+
+def refresh_thumb(clip: dict) -> None:
+    """Draw the clip's still again (its colour was changed). The old one stays until the new one is whole,
+    so the page never asks for a picture that is not there."""
+    thumb = Path(clip["thumb"])
+    fresh = thumb.with_name(thumb.stem + ".new" + thumb.suffix)
+    write_thumb(clip, clip["proxy"], fresh)
+    os.replace(fresh, thumb)
+
+
 def make_proxy(clip: dict, folder: Path) -> None:
     """A small H.264 copy for fast analysis and preview, one thumbnail and a 16 kHz mono WAV.
 
@@ -232,13 +252,7 @@ def make_proxy(clip: dict, folder: Path) -> None:
             ]
         )
     if not thumb.exists():
-        core.ffmpeg(
-            [
-                "-ss", f"{clip['duration'] / 3:.2f}", "-i", str(proxy),
-                "-frames:v", "1", "-q:v", "4",
-                "-vf", ",".join(["scale=-2:270", *color.filters(clip["transform"], clip.get("primaries", ""))]), str(thumb),
-            ]
-        )
+        write_thumb(clip, proxy, thumb)
     if clip["has_audio"] and not wav.exists():
         core.ffmpeg(["-i", str(proxy), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
     clip["proxy"] = str(proxy)

@@ -22,7 +22,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] How carefully speech is heard can be chosen in the app (round 4)
 - [x] Dependabot pull request #4 merged together with 0.3.1
 - [ ] Juwen's own a6400 clips, with his own speech, through the whole pipeline (needs his card: no a6400 clip of his is on this computer)
-- [ ] Learn from a YouTube link (YouTube asked GitHub's machines to sign in on every field run; it is blocked on the office network)
+- [x] Learn from a YouTube link: done on 2026-12-10 on Juwen's MacBook Pro (home network) through the installed Mac program 0.11.2: a 19 s video was measured and saved as a style in 26 s. Still not possible on GitHub's machines (YouTube asks them to sign in) or on the office network
 - [ ] A person holding a Mac, an iPhone or an Android phone (only automation has used them)
 - [x] The look and the sound while scrubbing a cut (round 5, 0.4.0)
 - [x] Style match on nine numbers, shown by eye under the reference, and checked by a round trip with a known look (round 5, 0.4.0)
@@ -395,6 +395,16 @@ Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro".
 - The council on v8: see Scores. Lower than v7 and not preferred head to head.
 - 0.11.3, the camera card. Looking for what a person with an a6400 card meets first, I found that the example folder on the start page and in the README was `D:\DCIM\100MSDCF`. On an a6400 card that is where the photos are; the video is in `PRIVATE\M4ROOT\CLIP` (Sony's Help Guide for the ILCE-6400, "Importing images to the computer without using PlayMemories Home"). The app now looks for a card (`ingest.find_cards`: Sony XAVC S, AVCHD and plain MP4 folders, and `DCIM` one folder deep; removable and fixed drives on Windows, `/Volumes`, `/media`, `/run/media`), offers it on the start page with the number of clips and a button, and says where an a6400 keeps its video when it finds none. Four unit tests (`tests/test_cards.py`) and three new checks in `tests/first_start_flow.py`, run here in Edge: 18 of 18. On this PC the look at three drives took 0.005 s and found nothing, which is right: no card is in it.
 - Not shown: a real card in a real reader. The card in the tests is a folder with the right names. Whether the office PC's card reader shows up as a removable or fixed drive, and whether a phone on a cable shows up as a drive at all (on Windows it usually does not), was not tried.
+
+### The released Mac program on Juwen's own Intel MacBook Pro (2026-12-10, 0.11.4)
+
+Asked (Juwen, on the Mac): "do for me all" of what the last run left for him, the first of which was to open the app and click around.
+
+- `Sunting-macOS-Intel.dmg` of release v0.11.2 was downloaded (checksum as in SHA256SUMS.txt), opened, and `Sunting.app` copied to /Applications, on the MacBook Pro 15,4 (Intel, macOS 15.8.3). The app is ad-hoc signed; Gatekeeper's own check (`spctl --assess`) says "rejected", so a copy that came through a browser needs System Settings, Privacy & Security, Open Anyway once, as the README says. This copy came through `gh` and opened without that step.
+- Started from /Applications the way Finder does (`open -a`): the window was up and the editor answered after 3 s.
+- Not a person: nobody's hand was on the mouse, and the window itself could not be photographed (no screen-recording right). The editor behind the window was walked through in Chrome while the window was open: `tests/ui_flow.py` 47 of 47.
+- `tests/ui_phone.py` against the same program: 7 of 8. The eighth found a fault: correcting a clip's colour removed its picture before drawing the new one, and a page that asked in between got a 404. Fixed in 0.11.4 (the old picture stays until the new one is whole), with a unit test; `ui_phone.py` 8 of 8 from the source. The check itself also waited too briefly for the packed program (the change takes about 4 s there) and now waits for the saved value.
+- Still open and not doable without Juwen: his own a6400 card and a real iPhone 15 Pro clip. No camera or phone video is on this Mac and no card is plugged in.
 
 ## Security
 

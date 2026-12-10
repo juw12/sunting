@@ -487,9 +487,8 @@ class Handler(BaseHTTPRequestHandler):
             if clip is None or wanted not in ingest.TRANSFORM_IDS:
                 raise ApiError(400, "unknown clip or colour")
             clip["transform"] = wanted
-            if clip.get("thumb"):
-                Path(clip["thumb"]).unlink(missing_ok=True)
-            ingest.make_proxy(clip, core.project_dir(project_id))
+            if clip.get("thumb") and clip.get("proxy"):
+                ingest.refresh_thumb(clip)
             core.save_project(project)
             return self.send_json(project_view(project))
         if action == "rescan":

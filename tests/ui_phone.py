@@ -61,12 +61,19 @@ with sync_playwright() as play:
     note("the ProRes clip is read as Apple Log", log.locator("select").input_value() == "applelog")
     page.screenshot(path=str(out / "phone-1-footage.png"))
     log.locator("select").select_option("rec709")
-    page.wait_for_timeout(2500)
-    saved = next(c for c in api("project/" + project_id)["clips"] if c["name"] == "IMG_0002.MOV")
+    for _ in range(60):  # the still is drawn again in the new colour first: a few seconds in the packed program
+        saved = next(c for c in api("project/" + project_id)["clips"] if c["name"] == "IMG_0002.MOV")
+        if saved["transform"] == "rec709":
+            break
+        page.wait_for_timeout(500)
     note("the colour of a clip can be corrected by hand", saved["transform"] == "rec709", saved["transform"])
     log = page.locator("article.clip", has_text="IMG_0002.MOV")
     log.locator("select").select_option("applelog")
-    page.wait_for_timeout(2500)
+    for _ in range(60):
+        if next(c for c in api("project/" + project_id)["clips"] if c["name"] == "IMG_0002.MOV")["transform"] == "applelog":
+            break
+        page.wait_for_timeout(500)
+    page.wait_for_timeout(800)
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(600)
     overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
