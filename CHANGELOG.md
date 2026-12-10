@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.4 - 2026-12-10
+
+A clip's picture stays up while its colour is corrected.
+
+- Footage page: when you correct the colour a clip was 'shot in', its picture stays up until the new one is drawn. Before, the old picture was removed first, and a page that looked in that moment got none.
+- Checked on a real Intel MacBook Pro with the released Mac program (0.11.2) installed from its .dmg: the walk-through passed 47 of 47, a style was learned from a YouTube link, and the phone footage page showed this fault.
+
 ## 0.11.3 - 2026-12-10
 
 The camera card is found.

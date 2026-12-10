@@ -200,3 +200,23 @@ def test_colour_can_be_corrected_on_the_footage_page(phone_planned):
     finally:
         web.shutdown()
         web.server_close()
+
+
+def test_a_clips_still_stays_up_while_its_colour_is_corrected(phone_project, monkeypatch):
+    clip = clip_named(phone_project, "IMG_0002.MOV")
+    thumb = Path(clip["thumb"])
+    assert thumb.exists()
+    there_while_drawing = []
+    real = core.ffmpeg
+
+    def watched(args, *more, **named):
+        there_while_drawing.append(thumb.exists())
+        return real(args, *more, **named)
+
+    monkeypatch.setattr(core, "ffmpeg", watched)
+    changed = dict(clip, transform="rec709")
+    ingest.refresh_thumb(changed)
+    assert there_while_drawing == [True]  # the old still was still there while the new one was drawn
+    assert thumb.exists() and thumb.stat().st_size > 500
+    assert not list(thumb.parent.glob("*.new.*"))
+    ingest.refresh_thumb(clip)  # back to the clip's own colour for the tests that follow
