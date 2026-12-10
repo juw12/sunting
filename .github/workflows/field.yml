@@ -398,25 +398,13 @@ jobs:
           mkdir user
           ditto "$RUNNER_TEMP/sunting-image/Sunting.app" user/Sunting.app
           hdiutil detach "$RUNNER_TEMP/sunting-image"
-          cat user/Sunting.app/Contents/Resources/ffmpeg-licences/README.txt | head -n 5
+          rm -rf packed/Sunting.app
+          cat user/Sunting.app/Contents/Resources/ffmpeg-licences/README.txt
           # The seal on the app must still be whole after the trip through the disk image: macOS calls a downloaded
           # app with a broken seal "damaged" and offers no way to open it.
           codesign --verify --deep --strict --verbose=2 user/Sunting.app
           codesign -dv user/Sunting.app 2>&1 | grep -E "Signature|Identifier|flags" || true
           spctl --assess --type execute -vv user/Sunting.app || echo "(expected: not signed with an Apple developer certificate, so macOS asks the first time)"
-      - name: PROBE (temporary) before Homebrew is away
-        if: runner.os == 'macOS'
-        run: |
-          probe() {
-            for n in 1 2; do
-              rm -f "$RUNNER_TEMP/probe.json"
-              began=$(python -c "import time; print(time.time())")
-              env PATH=/usr/bin:/bin:/usr/sbin:/sbin SUNTING_HOME="$RUNNER_TEMP/probe-home" SUNTING_WINDOW_TEST="$RUNNER_TEMP/probe.json" "$2/Contents/MacOS/Sunting" > /dev/null 2>&1 || true
-              python -c "import time,sys; print('PROBE', sys.argv[1], 'start', sys.argv[2], round(time.time()-float(sys.argv[3]),1), 's', flush=True)" "$1" "$n" "$began"
-            done
-          }
-          python -c "import socket,time; t=time.time(); print('PROBE getfqdn', socket.getfqdn('127.0.0.1'), round(time.time()-t,1), 's', socket.gethostname(), flush=True)"
-          probe as-built-with-homebrew packed/Sunting.app
       - name: Take Homebrew away (macOS), so the app has only what is packed inside it
         if: runner.os == 'macOS'
         run: |
@@ -425,36 +413,6 @@ jobs:
             if [ -d "/usr/local/$folder" ]; then sudo mv "/usr/local/$folder" "/usr/local/$folder.away"; fi
           done
           ls /opt /usr/local
-      - name: PROBE (temporary) where the 36 s before the app's own code go
-        if: runner.os == 'macOS'
-        run: |
-          probe() {
-            for n in 1 2; do
-              rm -f "$RUNNER_TEMP/probe.json"
-              began=$(python -c "import time; print(time.time())")
-              env PATH=/usr/bin:/bin:/usr/sbin:/sbin SUNTING_HOME="$RUNNER_TEMP/probe-home" SUNTING_WINDOW_TEST="$RUNNER_TEMP/probe.json" "$2/Contents/MacOS/Sunting" > /dev/null 2>&1 || true
-              python -c "import time,sys; print('PROBE', sys.argv[1], 'start', sys.argv[2], round(time.time()-float(sys.argv[3]),1), 's', flush=True)" "$1" "$n" "$began"
-            done
-          }
-          python -c "import socket,time; t=time.time(); print('PROBE getfqdn', socket.getfqdn('127.0.0.1'), round(time.time()-t,1), 's', socket.gethostname(), flush=True)"
-          env PATH=/usr/bin:/bin:/usr/sbin:/sbin SUNTING_HOME="$RUNNER_TEMP/probe-home" SUNTING_WINDOW_TEST="$RUNNER_TEMP/probe.json" user/Sunting.app/Contents/MacOS/Sunting > /dev/null 2>&1 &
-          sleep 10
-          pgrep -l Sunting || true
-          sudo sample "$(pgrep -n -x Sunting)" 8 -file "$RUNNER_TEMP/sample.txt" || true
-          grep -n -A 160 "Call graph" "$RUNNER_TEMP/sample.txt" | cut -c1-230 || true
-          wait || true
-          probe as-built packed/Sunting.app
-          probe from-the-disk-image user/Sunting.app
-          mkdir probe
-          ditto packed/Sunting.app probe/nomin/Sunting.app
-          /usr/libexec/PlistBuddy -c "Delete :LSMinimumSystemVersion" probe/nomin/Sunting.app/Contents/Info.plist
-          codesign --force --deep --sign - probe/nomin/Sunting.app
-          probe no-minimum-version probe/nomin/Sunting.app
-          began=$(python -c "import time; print(time.time())")
-          env PATH=/usr/bin:/bin:/usr/sbin:/sbin SUNTING_HOME="$RUNNER_TEMP/probe-home" user/Sunting.app/Contents/MacOS/Sunting doctor > /dev/null 2>&1 || true
-          python -c "import time,sys; print('PROBE Sunting doctor', round(time.time()-float(sys.argv[1]),1), 's')" "$began"
-          tail -n 30 "$RUNNER_TEMP/probe-home/sunting-app.log" || true
-          exit 1
       - name: Start it as a user would, with no Python on its PATH
         run: python scripts/app_field.py user --home "$RUNNER_TEMP/sunting-app-home" --out field-out
       - name: Put Homebrew back (macOS)

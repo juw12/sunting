@@ -270,6 +270,23 @@ def test_board_edits_are_checked_before_they_are_saved(site, planned):
     assert reply.status == 400 or kept["out"] <= 4.3  # refused, or clamped to the clip's length
 
 
+def test_the_server_starts_without_asking_for_this_computers_name(monkeypatch):
+    # Python's own server looks 127.0.0.1 up by number on every start; on GitHub's macOS 15 machines that took 35 s.
+    import socket
+
+    def asked(*_):
+        raise AssertionError("the server asked the system for a name")
+
+    monkeypatch.setattr(socket, "getfqdn", asked)
+    monkeypatch.setattr(socket, "gethostbyaddr", asked)
+    web = server.make_server(0)
+    try:
+        assert web.server_address[0] == "127.0.0.1" and web.server_name == "127.0.0.1"
+        assert web.server_port == web.server_address[1] > 0
+    finally:
+        web.server_close()
+
+
 # ---------- version history and engines
 def test_changelog_matches_the_version():
     entries = core.read_json(Path(sunting.__file__).parent / "changelog.json")

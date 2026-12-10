@@ -501,6 +501,17 @@ class Handler(BaseHTTPRequestHandler):
 class QuietServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def server_bind(self) -> None:
+        """Bind without asking the system for this computer's full name.
+
+        Python's own server asks for it on every start (a lookup of 127.0.0.1 by number) and nothing here uses the
+        answer. On GitHub's macOS 15 machines that question took 35 s each time, before the app's first word.
+        """
+        import socketserver
+
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def handle_error(self, request, client_address) -> None:
         """A browser that closes a video request early is normal, not an error worth a traceback."""
         import sys
