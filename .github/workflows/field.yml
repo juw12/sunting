@@ -400,6 +400,11 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/sunting-image"
           rm -rf packed/Sunting.app
           cat user/Sunting.app/Contents/Resources/ffmpeg-licences/README.txt
+          # The seal on the app must still be whole after the trip through the disk image: macOS calls a downloaded
+          # app with a broken seal "damaged" and offers no way to open it.
+          codesign --verify --deep --strict --verbose=2 user/Sunting.app
+          codesign -dv user/Sunting.app 2>&1 | grep -E "Signature|Identifier|flags" || true
+          spctl --assess --type execute -vv user/Sunting.app || echo "(expected: not signed with an Apple developer certificate, so macOS asks the first time)"
       - name: Take Homebrew away (macOS), so the app has only what is packed inside it
         if: runner.os == 'macOS'
         run: |
