@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
 import numpy as np
@@ -445,9 +445,11 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
                 # otherwise have nothing: BACK of them, no more. Pieces that would only pad the talk are left out.
                 ranked = sorted(fill_windows, key=lambda w: w["score"], reverse=True)
                 once = list({w["clip"]: w for w in reversed(ranked)}.values())[::-1]
-                shown = {b["clip"] for made_so_far in parts.values() for b in made_so_far if b["type"] == "broll"}
+                shown = Counter(b["clip"] for made_so_far in parts.values() for b in made_so_far if b["type"] == "broll")
                 fresh = [w for w in once if w["clip"] not in shown]
-                seen = [w for w in once if w["clip"] in shown] + [w for w in ranked if not any(w is first for first in once)]
+                # of the shots seen before, the one seen least often comes back first
+                seen = sorted((w for w in once if w["clip"] in shown), key=lambda w: shown[w["clip"]]) \
+                    + [w for w in ranked if not any(w is first for first in once)]
                 for number in range(len(fresh)):
                     share[gaps[number % len(gaps)]] += 1
                 bare = [gap for gap in gaps if not share[gap]]
