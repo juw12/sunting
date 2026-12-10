@@ -486,3 +486,81 @@ def summary(edl: dict) -> dict:
         "cuts_per_min": round(cuts / total * 60, 1) if total else 0,
         "talk_seconds": round(sum(beat_length(b) for b in live if b["type"] == "talk"), 1),
     }
+
+
+def beat_text(beat: dict) -> str:
+    """Every word a viewer reads on this cut: the card, the title, the captions."""
+    title = beat.get("title") or {}
+    words = [beat.get("text", ""), beat.get("sub", ""), title.get("text", ""), title.get("sub", "")] if beat["type"] == "card" \
+        else [title.get("text", ""), title.get("sub", "")]
+    words += [phrase.get("text", "") for phrase in beat.get("phrases", [])]
+    return "|".join(str(word).strip() for word in words)
+
+
+def first_cut(edl: dict) -> list[dict]:
+    """The cut list as the planner made it, kept small, so that what a person changes afterwards can be counted."""
+    kept = []
+    for beat in edl["beats"]:
+        if not beat.get("enabled", True):
+            continue
+        row = {"id": beat["id"], "type": beat["type"], "text": beat_text(beat)}
+        if beat["type"] == "card":
+            row["dur"] = round(float(beat["dur"]), 2)
+        else:
+            row.update({"clip": beat["clip"], "in": round(float(beat["in"]), 2), "out": round(float(beat["out"]), 2)})
+        kept.append(row)
+    return kept
+
+
+def in_order(positions: list[int]) -> int:
+    """How many of these are already in rising order (the longest run that needs no move)."""
+    import bisect
+
+    tails: list[int] = []
+    for position in positions:
+        spot = bisect.bisect_left(tails, position)
+        if spot == len(tails):
+            tails.append(position)
+        else:
+            tails[spot] = position
+    return len(tails)
+
+
+def changes(first: list[dict] | None, edl: dict | None) -> dict | None:
+    """What a person changed after the planner's first cut. One cut counts once, however much was done to it.
+
+    dropped: a cut of the first cut that is gone or switched off.   added: a cut the planner did not make.
+    swapped: another shot in its place.   trimmed: the same shot, a different start or end (or card length).
+    reworded: a title, card or caption text was edited.   moved: cuts that had to move to get today's order.
+    Marks (good / to fix) and notes are not changes. None for an edit made before this was kept.
+    """
+    if not first or not edl:
+        return None
+    before = {row["id"]: row for row in first}
+    now = [beat for beat in edl["beats"] if beat.get("enabled", True)]
+    seen = {beat["id"] for beat in now}
+    count = {"dropped": sum(1 for row in first if row["id"] not in seen), "added": 0, "swapped": 0, "trimmed": 0, "reworded": 0}
+    touched = 0
+    for beat in now:
+        row = before.get(beat["id"])
+        if row is None:
+            count["added"] += 1
+            continue
+        if beat["type"] == "card":
+            swapped, trimmed = False, abs(float(beat["dur"]) - row.get("dur", 0)) > 0.005
+        else:
+            swapped = beat["clip"] != row.get("clip")
+            trimmed = not swapped and (abs(float(beat["in"]) - row["in"]) > 0.005 or abs(float(beat["out"]) - row["out"]) > 0.005)
+        reworded = beat_text(beat) != row["text"]
+        count["swapped"] += swapped
+        count["trimmed"] += trimmed
+        count["reworded"] += reworded
+        touched += bool(swapped or trimmed or reworded)
+    order = {row["id"]: position for position, row in enumerate(first)}
+    stayed = [order[beat["id"]] for beat in now if beat["id"] in order]
+    count["moved"] = len(stayed) - in_order(stayed)
+    fixes = count["dropped"] + count["added"] + touched + count["moved"]
+    said = ", ".join(f"{number} {name}" for name, number in count.items() if number)
+    line = f"{fixes} change{'' if fixes == 1 else 's'} to the first cut of {len(first)} cuts ({said})" if fixes \
+        else f"Nothing changed: this is the first cut of {len(first)} cuts as it was planned"
+    return dict(count, fixes=fixes, first=len(first), line=line)

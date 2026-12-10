@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 - 2026-12-10
+
+The editor counts what you change after its first cut.
+
+- Why: the rubric's top mark for the first cut is "an editor would change three things or fewer". Nothing ever counted that. Now the editor keeps its own first cut of every edit and counts what you change after it: beats dropped, added, swapped for another take, trimmed, reworded and moved. One cut counts once, however many things you did to it. Marks and notes are not changes.
+- Where you see it: the Review Board has a "changed by you" number that follows every save, the Export page says how far the edit is from the first cut in one line, and each finished video in the list says how many changes it had. The same numbers are in `changes` of `GET /api/project/<id>` and in `fixes` of each render record. Edits made before 0.9.0 have no first cut kept, so they show nothing.
+- It is a count, not a judgement. It does not know if a change was a fix or a taste. No person's edit has been counted with it yet; it is there so that the first real edit from an a6400 card gives a number.
+- The step that opens the browser, which 0.8.2 left untried, was run with the released 0.8.2 on the office PC: the window was started so that its engine could reach nothing, the program loaded it again after 25 s, then opened the editor in the default browser, the browser's page called the editor, and the report said `browser`. 56.3 s from start to end. The Windows check of the packed program does the same thing now as a 15th check (Mac stays at 14).
+- The released 0.8.2 was started 12 more times on that PC, each into a new data folder: 12 of 12 loaded the editor in the window, with no reload and no browser. Eleven took 6.4 to 13.9 s. One took 126.8 s, with about 122 s between the program's first log line and the window engine making its folder, so nothing was on the screen for two minutes. The cause is not known. A first run of a newly written ffmpeg took 1.1 to 5.2 s in 24 tries, so that alone is not it.
+- So the log now says when each step of the start happened, in seconds since the start (`+3.2 s: starting the window`): the tools were looked at, the window was started, the window is on the screen, the window's page called the editor. The next slow start will say where the time went.
+- Two new tests (101) and three new checks in the click-through of the editor (45).
+
 ## 0.8.2 - 2026-12-09
 
 A window that stays empty is not left that way.

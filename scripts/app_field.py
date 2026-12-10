@@ -4,8 +4,9 @@ r"""Field check of the packed program (Sunting\Sunting.exe, Sunting.app), starte
 
 Only the standard library is used here, and the program is started with every PYTHON variable removed and a
 PATH of system folders only, so the Python that runs this check cannot help it. It is started three ways:
-by itself (the window, which reports what it loaded and closes), and with words after its name
-(doctor, demo, edit: the command line inside the same program).
+by itself (the window, which reports what it loaded and closes), on Windows once more with a window whose
+browser engine cannot reach anything (so the program has to open the editor in the real browser), and with
+words after its name (doctor, demo, edit: the command line inside the same program).
 Prints PASS / FAIL lines and a RESULT line, and exits 1 when a check failed.
 """
 
@@ -135,6 +136,19 @@ def main() -> int:
          f"ffmpeg {first} by the program; the page was last told: ready {told.get('ready')}, fetch '{told.get('fetch')}'" if first
          else "ffmpeg was there from the start, nothing to wait for")
     note("it ends when its window is closed", code == 0, f"exit code {code}" if code is not None else "still running after 900 s, stopped by the check")
+
+    if os.name == "nt":
+        # The window's engine (WebView2) is sent through a proxy that is not there, loopback included: the window
+        # opens and its page cannot load. Nothing in the program is switched; this is the fault from outside.
+        empty_report = out / "window-empty.json"
+        nowhere = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>"}
+        code, took = start(exe, [], {**environment, **nowhere, "SUNTING_WINDOW_TEST": str(empty_report)}, 400)
+        empty = json.loads(empty_report.read_text(encoding="utf-8")) if empty_report.exists() else {}
+        said = log.new()
+        result.update(empty_window=empty, empty_window_seconds=took, empty_window_log=said[-1500:])
+        note("a window that cannot load its page is not left empty: the editor opens in the browser",
+             empty.get("window") == "browser" and empty.get("started") is True and "loading it again" in said and code == 0,
+             f"{took} s; window state '{empty.get('window')}', the page was loaded by {empty.get('browser', 'nothing')[-60:]}, exit code {code}")
 
     code, took = start(exe, ["doctor"], environment, 300)
     said = log.new()

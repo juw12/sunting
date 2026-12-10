@@ -19,6 +19,7 @@ from pathlib import Path
 from . import __version__, core, doctor, server
 
 TITLE = "Sunting"
+BEGAN = time.time()  # the program's start, near enough: this module is loaded first
 MEDIA = ("Media (*.mp3;*.wav;*.m4a;*.flac;*.mp4;*.mov;*.mkv;*.cube)", "All files (*.*)")
 
 
@@ -76,6 +77,11 @@ WINDOW = {"state": ""}  # how the window got its page: "waiting", then "window",
 PATIENCE = 25.0  # seconds without a call from the page before the next step
 
 
+def step(what: str) -> None:
+    """One line in the log with the seconds since the program started, so a slow start says where the time went."""
+    print(f"+{time.time() - BEGAN:.1f} s: {what}", flush=True)
+
+
 def page_asked() -> bool:
     """True once the window's page has called the editor: it is drawn and its script runs."""
     return bool(server.PAGE_CALLS)
@@ -100,6 +106,7 @@ def watch_window(window, address: str, stop: threading.Event, patience: float = 
     WINDOW["state"] = "waiting"
     if wait():
         WINDOW["state"] = "window"
+        step("the window's page called the editor")
     elif not stop.is_set():
         print(f"the window has not loaded the editor after {patience:.0f} s, loading it again", flush=True)
         try:
@@ -133,11 +140,13 @@ def window_report(window, target: str, wait: float = 60.0, first: str = "") -> d
     # The page's strict content policy refuses injected script, so the window is not asked what it shows.
     # The proof is on the server's side: only the page's own script can call the editor with this run's token.
     seen = {"version": __version__, "packed": packed(), "started": False, "ffmpeg": bool(doctor.check()["ffmpeg"]), "first_start": first}
-    end = time.time() + wait
+    end, longer = time.time() + wait, False
     while time.time() < end and not seen["started"]:
         calls = list(server.PAGE_CALLS)
         if any(path.startswith("/api/state") for path, _ in calls):
             seen.update(started=True, page_calls=[path for path, _ in calls], browser=calls[0][1])
+        if WINDOW["state"] == "browser" and not longer:  # the browser was just asked to stand in and may have to start first
+            end, longer = max(end, time.time() + 45), True
         time.sleep(0.5)
     if first:
         # A page that loaded while ffmpeg was on its way was told so. Only by asking again, by itself, does it
@@ -174,12 +183,15 @@ def run(report: str = "") -> int:
     threading.Thread(target=web.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{web.server_address[1]}/"
     print(f"Sunting {__version__} app window on {address} (packed: {packed()}, tools: {tools or 'PATH'}, log: {log})", flush=True)
-    if not doctor.check()["ready"]:  # said before the page loads, so the page never shows a command to type
+    ready = doctor.check()["ready"]
+    step(f"looked at the tools (ffmpeg {'there' if ready else 'missing, the program fetches it'})")
+    if not ready:  # said before the page loads, so the page never shows a command to type
         doctor.FETCH.update(state="fetching", note="")
     window = webview.create_window(TITLE, address, width=1440, height=900, min_size=(390, 600), background_color="#0E0E0E")
     server.PICKER = lambda kind: choose(window, kind)
 
     def after_start() -> None:
+        step("the window is on the screen")
         first = ""
         if doctor.FETCH["state"] == "fetching":  # the page follows it and switches its buttons on
             first = "fetched" if doctor.fetch_for_window(print) else "failed"
@@ -191,6 +203,7 @@ def run(report: str = "") -> int:
     closed = threading.Event()
     del server.PAGE_CALLS[:]  # only this window's page counts
     threading.Thread(target=watch_window, args=(window, address, closed), daemon=True).start()
+    step("starting the window")
     try:
         webview.start(after_start, private_mode=False, storage_path=str(store))
     finally:

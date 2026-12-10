@@ -1010,3 +1010,62 @@ def test_only_plain_shots_of_the_same_day_change_places():
     week = [shot_beat("A"), shot_beat("A"), shot_beat("B"), shot_beat("B")]
     planner.untangle(week, lambda beat: days[beat["clip"]])
     assert [beat["clip"] for beat in week] == ["A", "A", "B", "B"]  # a shot is not moved into another day
+
+
+def test_what_was_changed_after_the_first_cut_is_counted():
+    def shot(name, clip, start=0.0, end=2.0, **more):
+        return dict({"id": name, "type": "broll", "clip": clip, "in": start, "out": end, "enabled": True}, **more)
+
+    edl = {"beats": [shot("b1", "A", title={"text": "hello", "sub": ""}), {"id": "b2", "type": "card", "dur": 1.5, "text": "DAY 7", "sub": "", "enabled": True},
+                     {"id": "b3", "type": "talk", "clip": "T", "in": 1.0, "out": 4.0, "enabled": True, "phrases": [{"s": 0, "e": 1, "text": "so today"}]},
+                     shot("b4", "B"), shot("b5", "C"), shot("b6", "D")]}
+    first = planner.first_cut(edl)
+    assert len(first) == 6 and planner.changes(None, edl) is None  # an edit made before 0.9.0 has no first cut to compare with
+    same = planner.changes(first, edl)
+    assert same["fixes"] == 0 and same["first"] == 6 and same["line"].startswith("Nothing changed")
+    beats = edl["beats"]
+    beats[1]["status"], beats[1]["note"] = "ok", "fine"  # a mark and a note are not changes
+    assert planner.changes(first, edl)["fixes"] == 0
+    beats[0]["out"] = 2.04  # one frame at 25 a second
+    beats[0]["title"]["text"] = "hello there"  # the same cut again: still one change
+    beats[2]["phrases"][0]["text"] = "so, today"
+    beats[3]["enabled"] = False
+    beats[4]["clip"], beats[4]["in"], beats[4]["out"] = "E", 3.0, 5.0  # another shot is a swap, not a trim as well
+    counted = planner.changes(first, edl)
+    assert (counted["trimmed"], counted["reworded"], counted["dropped"], counted["swapped"], counted["moved"], counted["added"]) == (1, 2, 1, 1, 0, 0)
+    assert counted["fixes"] == 4 and counted["line"].startswith("4 changes to the first cut of 6 cuts (")
+    beats.append(shot("b9", "F"))
+    beats.insert(0, beats.pop(5))  # the last of the first cut is now the opening shot: one cut moved, the others did not
+    counted = planner.changes(first, edl)
+    assert counted["moved"] == 1 and counted["added"] == 1 and counted["fixes"] == 6
+    next(beat for beat in beats if beat["id"] == "b2")["dur"] = 2.5  # a card held longer is a trim too
+    assert planner.changes(first, edl)["trimmed"] == 2
+
+
+def test_the_board_and_a_render_say_how_far_they_are_from_the_first_cut(site, planned):
+    project_id = planned["id"]
+    kept, kept_first, kept_renders = json.loads(json.dumps(planned["edl"])), planned.get("first_cut"), list(planned.get("renders", []))
+    try:
+        body = {"style": planned["style"], "template": planned["template"], "params": {"day": "7", "title": "test hook", "target": "12"}}
+        reply, payload = ask(site, "POST", f"/api/project/{project_id}/plan", body=body)
+        view = json.loads(payload)
+        assert reply.status == 200 and view["changes"]["fixes"] == 0 and view["changes"]["first"] == len(view["edl"]["beats"])
+        edl = view["edl"]
+        shots = [beat for beat in edl["beats"] if beat["type"] != "card"]
+        shots[0]["out"] = round(shots[0]["out"] - 0.2, 2)
+        shots[-1]["enabled"] = False
+        edl["beats"][1]["status"] = "ok"
+        reply, payload = ask(site, "PUT", f"/api/project/{project_id}/edl", body={"edl": edl})
+        counted = json.loads(payload)["changes"]
+        assert reply.status == 200 and (counted["trimmed"], counted["dropped"], counted["fixes"]) == (1, 1, 2)
+        record = render.render(core.load_project(project_id), style.get_style(planned["style"]), core.QuietJob(), "preview", "builtin")
+        assert record["fixes"] == 2
+        assert core.load_project(project_id)["renders"][-1]["fixes"] == 2
+    finally:
+        fresh = core.load_project(project_id)
+        fresh["edl"], fresh["renders"] = kept, kept_renders
+        fresh.pop("first_cut", None)
+        if kept_first:
+            fresh["first_cut"] = kept_first
+        core.save_project(fresh)
+        planned["edl"] = kept

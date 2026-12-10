@@ -9,7 +9,7 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] Style Lab: four looks, live sliders on own frames, save own style, learn from a reference (file or link), match it on own footage with a score
 - [x] Review Board: good / fix / drop, reorder, trim (0.2 s or one frame), swap, captions and titles, autosave, play a cut in place, undo and redo
 - [x] Export: preview and final, three title engines, versions kept
-- [x] Tests (84 by 0.8.0; 58 at the first release), the UI walk-through (42 checks), the phone page walk-through (11 checks)
+- [x] Tests (101 by 0.9.0; 58 at the first release), the UI walk-through (45 checks), the phone page walk-through (11 checks)
 - [x] Docs, changelog, in-app version history, launcher, icon, skill
 - [x] Real camera files through the whole pipeline (Sony a6100 4K sample files; see Round 3)
 - [x] Phone version: review page for iPhone and Android, Android APK built in CI
@@ -32,6 +32,10 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - [x] The editor as a Windows program with Python inside, built, started and checked by the release (round 11, 0.8.0)
 - [ ] A Mac app on the release (built and checked on GitHub's Apple-silicon Mac; not signed, ffmpeg redistribution not checked, his MacBook is Intel)
 - [ ] A real iPhone 15 Pro clip through 0.7.0's phone footage path
+- [x] The editor counts what is changed after its first cut, on the board, on the export page and on every render (round 14, 0.9.0)
+- [x] The step that opens the browser when the window stays empty, really run: on the office PC with the released 0.8.2, and as a 15th check of the Windows program (round 14)
+- [ ] A person's change count on a real first cut (the counter is there; nobody has edited real footage with it)
+- [ ] Where the 122 s of one slow start on the office PC went (1 of 12 starts; the 0.9.0 log times each step)
 
 ## Assumptions
 
@@ -88,6 +92,8 @@ Goal (Juwen, 2026-12-08): an AI video editor for my Sony a6400 clips that cuts f
 - Assumed: "faster than anyone talks" is seven words in a row inside 7/7.5 s with every one of them shorter than 2/7.5 s (14 a second for languages written without spaces). The fastest real talk in the same recording is about 6 words a second (six words in 0.96 s), so the limit sits only a little above it. The numbers come from one talk.
 - Assumed: a last word is left out when it ends within 0.35 s of the end of the recording and Whisper gives it under 0.5. Losing a real word the recording stops on is the smaller harm next to a caption nobody said; the word is kept in the analysis file under `cut_off`.
 - Assumed: what is "said" in the end-of-a-clip check is what the careful setting hears in a cut 25 s longer. It is another run of the same recogniser, not a person's transcript.
+- Assumed (0.9.0): a cut is "the same cut" as in the first cut when it carries the same id; a cut whose clip was swapped counts as swapped, not as dropped plus added.
+- Assumed (0.9.0): the number of changes after the first cut stands in for "fixes". It counts taste as well as faults, and it does not see a cut that is wrong and left alone.
 
 ## Rubric
 
@@ -283,6 +289,19 @@ Asked (Juwen, 2026-12-08, on the Mac): "make it also can receive iPhone 15 Pro".
 - Assumed: 25 s is long enough for a slow first start (the slowest window seen so far took 7.9 s on GitHub's machines and 6.4 s on the office PC without a fetch) and short enough that nobody has closed the program yet. A second load of a page that was about to appear costs a flicker. On a PC that needs more than 50 s to draw the window, a browser tab opens as well; both show the same editor.
 - Assumed: opening the browser is right when the window fails, although the program was made so that no browser tab is needed. An editor in a tab is better than an empty window, and the launcher zip has always worked that way.
 - Not shown: that the second load or the browser step would have rescued the one real case; it was not seen again. The step that really opens the default browser from the packed program. The cause.
+
+### Round 14 - the count the rubric asks for, and the browser step really run (0.9.0)
+
+- Why: Juwen asked why the run stopped under 10. The honest answer is that the 10 for the first cut is "an editor counts three fixes or fewer on real footage", and nothing in the app or the checks ever counted fixes. That part can be built without his card; the count itself still needs a person.
+- Built: `planner.first_cut` keeps the editor's own cut list when a plan is made, `planner.changes` compares the edit with it: dropped, added, swapped, trimmed, reworded, moved, and `fixes`, the number of cuts touched (one cut counts once; marks and notes do not count). Shown on the Review Board ("changed by you"), on the Export page and on every render; in `changes` of the project API and `fixes` of a render record.
+- Measured with the released 0.8.2 on the office PC, no code change: the browser step. The window was started with its engine pointed at a proxy that is not there, so its page could not load. The log: loaded again after 25 s, then "opening the editor in the browser instead"; the default browser opened, its page called `/api/state`, the report said `started: true, window: "browser"`, 56.3 s. A first try ended after 82 s with the window closed before the watcher's 25 s, most likely by Juwen, who was at the PC; it is not counted.
+- Measured: 12 more starts of the released 0.8.2, each into a new data folder with ffmpeg copied in. 12 of 12 loaded in the window. Eleven took 6.4 to 13.9 s. Start 10 took 126.8 s: the log file was made at 08:12:08.8 and the folder of the window engine at 08:14:10.9, so about 122 s passed before the window engine started, with nothing on the screen. The PC was busy then (another program was "Not Responding").
+- Measured: a first run of a newly written `ffmpeg.exe` on that PC, 24 times: 1.1 to 5.2 s (median 3.0), the second run 0.4 to 2.6 s. Not the 122 s.
+- Built because the cause is not known: the log now has a line for each step of the start with the seconds since the start. The Windows check of the packed program has a 15th check that starts it with a window that cannot load and expects the editor in the browser.
+- Assumed: a cut is "the same cut" as in the first cut when it carries the same id; a cut whose clip was swapped counts as swapped, not as dropped plus added.
+- Assumed: moving one cut counts as one move (the cuts it jumped over are not counted), found with the longest run of cuts still in their first order.
+- Assumed: a change count is a fair stand-in for "fixes". It counts taste as well as faults and it does not see a cut that is wrong and left alone.
+- Not shown: a person's count on real footage. Where the 122 s went.
 
 ## Security
 
