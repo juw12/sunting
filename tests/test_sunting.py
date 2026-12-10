@@ -720,10 +720,12 @@ def test_a_question_and_its_answer_are_not_parted_by_shots(project, monkeypatch)
     question, answer, later = talk
     assert answer == question + 1, "a shot stands between the question and its answer"
     between = beats[answer + 1:later]
-    assert between and all(beat["type"] == "broll" for beat in between) and len(between) <= max(planner.BETWEEN, len(shoot["clips"]) - 1)
+    assert between and all(beat["type"] == "broll" for beat in between)
     assert beats[later + 1]["role"] == "outro", "the closing shot comes straight after the last line"
-    shown = [beat["clip"] for beat in between]
-    assert len(shown) - len(set(shown)) <= max(0, planner.BETWEEN - len(set(shown))), "a shot came back only to fill time"
+    # a shot the opening or the close already showed comes back once between two thoughts, not three times
+    seen = [beat["clip"] for beat in beats if beat["role"] in ("hook", "outro")]
+    back = [beat["id"] for place, beat in enumerate(between) if beat["clip"] in seen + [b["clip"] for b in between[:place]]]
+    assert len(back) <= planner.BACK, f"shots came back only to fill time: {back}"
     assert planner.new_thought({"clip": "A", "line": 0, "part": 0, "in": 0, "out": 2}, {"clip": "B", "line": 0, "part": 0, "in": 0, "out": 2})
     assert not planner.new_thought({"clip": "A", "line": 0, "part": 0, "in": 0, "out": 2}, {"clip": "A", "line": 0, "part": 1, "in": 5, "out": 7})
 

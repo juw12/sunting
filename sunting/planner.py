@@ -312,7 +312,7 @@ def untangle(beats: list[dict], day=lambda beat: "") -> list[dict]:
 
 
 THOUGHT_PAUSE = 1.5  # seconds of the recording between two kept sentences after which the second is a new thought
-BETWEEN = 3  # shots at most between two thoughts
+BACK = 1  # shots the viewer has already seen that may come back between two thoughts
 
 
 def new_thought(before: dict, after: dict) -> bool:
@@ -440,14 +440,21 @@ def plan(project: dict, style: dict, template: dict, params: dict | None = None)
                 if index + 1 == len(template["sections"]) or not gaps:
                     gaps.append(slots - 1)  # nothing closes the edit after the talk, or the talk is one thought
                 share = [0] * slots
-                # The target is a ceiling, not a quota. Every shot source may be shown once; a source comes back
-                # only while a gap has fewer than BETWEEN shots. Pieces that would only pad the talk are left out.
+                # The target is a ceiling, not a quota. A shot the viewer has not seen yet is shown once. One that the
+                # opening or the close already showed, or a second piece of one, comes back only where a gap would
+                # otherwise have nothing: BACK of them, no more. Pieces that would only pad the talk are left out.
                 ranked = sorted(fill_windows, key=lambda w: w["score"], reverse=True)
                 once = list({w["clip"]: w for w in reversed(ranked)}.values())[::-1]
-                again = [w for w in ranked if not any(w is first for first in once)]
-                fill_windows = sorted((once + again)[:max(BETWEEN * len(gaps), len(once))], key=order)
-                for number in range(len(fill_windows)):
+                shown = {b["clip"] for made_so_far in parts.values() for b in made_so_far if b["type"] == "broll"}
+                fresh = [w for w in once if w["clip"] not in shown]
+                seen = [w for w in once if w["clip"] in shown] + [w for w in ranked if not any(w is first for first in once)]
+                for number in range(len(fresh)):
                     share[gaps[number % len(gaps)]] += 1
+                bare = [gap for gap in gaps if not share[gap]]
+                back = seen[:BACK * len(bare)]
+                for number in range(len(back)):
+                    share[bare[number % len(bare)]] += 1
+                fill_windows = sorted(fresh + back, key=order)
                 queue = list(fill_windows)
                 for take, extra in zip(chosen, share):
                     beat = talk(take)
