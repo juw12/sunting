@@ -7,10 +7,12 @@ photos, and until 0.11.2 that folder was the example the start page and the READ
 import http.client
 import json
 import os
+import shutil
 import threading
+import time
 from pathlib import Path
 
-from sunting import ingest, server
+from sunting import core, ingest, server
 
 
 def sony_card(root: Path, clips: int = 2, when: float | None = None) -> Path:
@@ -83,3 +85,32 @@ def test_the_page_can_ask_which_cards_are_in_the_computer(tmp_path, monkeypatch)
     assert without_token in (401, 403)  # like every other question: not without the page's token
     monkeypatch.setenv("SUNTING_CARD_ROOTS", "")
     assert ingest.find_cards() == []  # an empty list of places means: do not look at this computer's drives
+
+
+def test_a_card_read_with_the_name_left_empty_is_named_by_the_day_of_its_newest_clip(tmp_path):
+    # Until 0.11.3 the project took the folder's name, and on every a6400 card that is "CLIP".
+    folder = sony_card(tmp_path / "card", clips=2, when=1_700_000_000)
+    os.utime(folder / "C0002.MP4", (1_700_600_000, 1_700_600_000))  # a week later: the newest clip names it
+    day = time.strftime("%Y-%m-%d", time.localtime(1_700_600_000))
+    assert ingest.default_name(folder) == f"Card {day}"
+    assert ingest.default_name(str(folder) + os.sep) == f"Card {day}"
+    first = ingest.new_project(ingest.default_name(folder), str(folder))
+    try:
+        assert (first["name"], first["id"]) == (f"Card {day}", f"card-{day}")
+        assert ingest.default_name(folder) == f"Card {day} (2)"  # the same card read again is told apart in the list
+    finally:
+        shutil.rmtree(core.project_dir(first["id"]))
+    assert ingest.default_name(folder) == f"Card {day}"
+
+
+def test_only_a_camera_s_own_folder_names_are_replaced(tmp_path):
+    for camera_folder in ("STREAM", "100ANV01", "100APPLE", "101_PANA", "DCIM", "clip"):
+        made = tmp_path / "card" / camera_folder
+        made.mkdir(parents=True)
+        (made / "A001.MP4").write_bytes(b"x")
+        assert ingest.default_name(made).startswith("Card 20"), camera_folder
+    for own_folder in ("Day 12", "clips", "Bali 2026", "100 days"):
+        made = tmp_path / own_folder
+        made.mkdir()
+        assert ingest.default_name(made) == own_folder
+    assert ingest.default_name(tmp_path / "gone" / "CLIP") == "Card"  # no clip to take a day from

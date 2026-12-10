@@ -11,7 +11,7 @@ from . import __version__, analyze, core, doctor, ingest, planner, render, style
 def edit(args) -> int:
     """Footage folder in, video out, in one command (what the app does step by step)."""
     job = core.QuietJob(echo=True)
-    project = ingest.new_project(args.name or args.folder.rstrip("/\\").split("\\")[-1].split("/")[-1], args.folder)
+    project = ingest.new_project(args.name or ingest.default_name(args.folder.rstrip("/\\")), args.folder)
     ingest.ingest(project, job)
     project["whisper"] = args.whisper
     print(analyze.analyze(project, job, args.whisper, args.language))

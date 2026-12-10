@@ -377,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ingest.scan(folder):
                 raise ApiError(400, "no video files in that folder")
             listen = listen_choice(data)
-            project = ingest.new_project(clean_text(data.get("name"), 60) or Path(folder).name, folder)
+            project = ingest.new_project(clean_text(data.get("name"), 60) or ingest.default_name(folder), folder)
             job = prepare(project["id"], listen, clean_text(data.get("language"), 8))
             return self.send_json({"project": project["id"], "job": job.public()})
         if head == "project" and len(parts) == 3:

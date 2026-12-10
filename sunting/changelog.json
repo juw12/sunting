@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.11.5",
+    "date": "2026-12-10",
+    "title": "A card's project has a name",
+    "items": [
+      "Why: found by reading a made-up a6400 card behind a drive letter through the whole app on the office PC. With the name field left empty the project was called \"CLIP\". That is the name of the folder, and it is the same on every a6400 card, so every card would have been \"CLIP\" in the list of projects.",
+      "A project read from a camera's own folder (CLIP, STREAM, 100ANV01, 100APPLE and the like) with no name given is now called \"Card\" and the day of its newest clip, for example \"Card 2026-12-10\". A second one of the same day gets \"(2)\". Any other folder still gives its own name, and a name typed in the field is used as it is. The command line (edit <folder>) does the same.",
+      "Tests: two more unit tests (119 in all).",
+      "The walk that found it, on the office PC in Edge with the card at S:\\PRIVATE\\M4ROOT\\CLIP (a folder mapped to a drive letter): card found by itself, one click takes it, 8 clips read, the camera's sheet read (ILCE-6400, S-Log2 on one clip), an edit of 9 cuts, a preview of 18.72 s with picture and sound, nothing written to the card. With 0.11.3 the project was \"CLIP\"; with this version \"Card 2026-12-10\".",
+      "About the release of 0.11.3: it was first published without the disk image for Intel Macs. On GitHub's Intel Mac, Homebrew built ffmpeg's libraries from source that time and the job hit its 75-minute limit. The same job started again seven minutes after it was stopped took 12 minutes and put the image on the release. Nothing in Sunting changed between the two, and why Homebrew built from source the first time was not found out.",
+      "Not shown: a real card in a real reader, still. The drive letter was made with subst, which Windows reports as a fixed drive."
+    ]
+  },
+  {
     "version": "0.11.4",
     "date": "2026-12-10",
     "title": "A clip's picture stays up while its colour is corrected",

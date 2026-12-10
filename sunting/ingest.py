@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sys
 import tempfile
 import time
@@ -173,6 +174,29 @@ def find_cards(roots: list[Path] | None = None) -> list[dict]:
                 found.append({"path": str(folder), "kind": kind, "clips": len(clips), "at": newest,
                               "newest": time.strftime("%Y-%m-%d %H:%M", time.localtime(newest))})
     return sorted(found, key=lambda card: card["at"], reverse=True)
+
+
+# The folder a camera keeps its video in is called the same on every card (CLIP, STREAM, 100ANV01, 100APPLE),
+# so it is no name for a project: every card read with the name left empty was called "CLIP".
+CAMERA_FOLDER = re.compile(r"^(CLIP|STREAM|MP_ROOT|DCIM|\d{3}[A-Z0-9_]{5})$", re.IGNORECASE)
+
+
+def default_name(folder: str | Path) -> str:
+    """The name of a project nobody named: the folder's own, or for a camera's folder the day of its newest clip."""
+    folder = Path(folder)
+    if not CAMERA_FOLDER.match(folder.name):
+        return folder.name
+    try:
+        newest = max((clip.stat().st_mtime for clip in scan(folder)), default=0.0)
+    except OSError:
+        newest = 0.0
+    name = "Card " + time.strftime("%Y-%m-%d", time.localtime(newest)) if newest else "Card"
+    taken = {project["name"] for project in core.list_projects()}
+    unique, counter = name, 2
+    while unique in taken:
+        unique = f"{name} ({counter})"
+        counter += 1
+    return unique
 
 
 def describe(path: Path) -> dict:
