@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.11.6",
+    "date": "2026-12-10",
+    "title": "The disk image for Intel Macs is built again",
+    "items": [
+      "Why: the release of 0.11.5 has no `Sunting-macOS-Intel.dmg`. GitHub hands out two different Intel Macs under one name. On the newer one (macOS 15.8.3) Homebrew prints \"Homebrew no longer builds bottles for this configuration\" and builds ffmpeg-full and 83 more packages from source. I stopped two tries, the first after 27 minutes with 5 of the 84 built, the second after 21 minutes. This is the cause that the entries of 0.11.3 and 0.11.5 below say was not found out. It was seen on 0.11.5; the log of the 0.11.3 try is no longer served, so for that one it is assumed.",
+      "The Intel build no longer asks Homebrew. It fetches `Sunting-macOS-Intel.dmg` of release v0.11.4, checks the file against its SHA-256, and packs the ffmpeg, the ffprobe and the libraries next to them into the new app as they are, with the papers that came with them (licence, build settings, the 103 libraries and where their source is). The papers get two lines saying where they were carried from. So the ffmpeg in the Intel image stays at 9.0.1 until someone builds a newer one for Intel. The Apple-silicon build is as before (Homebrew's ffmpeg-full).",
+      "Checked on GitHub's Intel Mac (field run 48601231973, the packed-program job): the image was built this way in a pack step of four and a half minutes (188,664,624 bytes), the app was taken out of it with its seal whole, Homebrew was moved away, and 15 of 15 checks passed: window with the editor after 9.0 s, `doctor` all ok with titles, the ffmpeg used is the one inside the app, a video of 17.36 s with picture and sound.",
+      "Not shown: that job drew the older of the two Intel machines (macOS 15.7.9), the one where Homebrew still had its packages. The new way never calls Homebrew, but it had not run on the newer machine when this was written. Nobody has opened this image on a Mac of their own.",
+      "Nothing in the editor changed. The Windows program, the Android app and the phone page are 0.11.5 with a new number. 119 tests, as before."
+    ]
+  },
+  {
     "version": "0.11.5",
     "date": "2026-12-10",
     "title": "A card's project has a name",

@@ -1,11 +1,15 @@
 """Pack Sunting with Python into a program: Sunting.app on a Mac, Sunting\\Sunting.exe on Windows.
 
     pip install pyinstaller pywebview
-    python scripts/build_app.py [--ffmpeg FOLDER] [--out FOLDER] [--dmg] [--zip]
+    python scripts/build_app.py [--ffmpeg FOLDER | --ffmpeg-carried] [--out FOLDER] [--dmg] [--zip]
 
 --ffmpeg FOLDER  a folder holding ffmpeg and ffprobe to pack inside the app, so it needs no download and no
                  Python on the computer that runs it. Without it the app fetches ffmpeg on its first start
                  (Windows) or uses the one on PATH.
+--ffmpeg-carried on an Intel Mac: pack the ffmpeg and ffprobe of the earlier Intel disk image named in CARRIED
+                 below, unchanged and with their papers. Homebrew stopped making ready-made packages for Intel
+                 Macs, so there `brew install ffmpeg-full` builds 84 packages from source (seen on GitHub's Intel
+                 Mac in December 2026: not done after 27 minutes).
 --dmg            on a Mac, also write the disk image next to the app: Sunting-macOS-AppleSilicon.dmg or
                  Sunting-macOS-Intel.dmg, after the kind of Mac that builds it (the release downloads).
 --zip            on Windows, also write Sunting-Windows-App.zip next to the folder (the release download).
@@ -62,6 +66,10 @@ def mac_icon(work: Path) -> Path:
 
 DMG = {"arm64": "Sunting-macOS-AppleSilicon.dmg", "x86_64": "Sunting-macOS-Intel.dmg"}
 PAPERS = ("LICEN", "COPYING", "NOTICE", "COPYRIGHT")  # what the names of the licence files in a Homebrew package hold
+# The earlier disk image whose ffmpeg an Intel build carries forward (--ffmpeg-carried), with the SHA-256 it has on
+# its release. It is the last Intel image that Homebrew's ready-made packages went into (ffmpeg-full 9.0.1).
+CARRIED = {"x86_64": {"tag": "v0.11.4", "file": "Sunting-macOS-Intel.dmg",
+                      "sha256": "4317014e4b08ce1d77a53025a61ba2c255aa544f216e63210b639d6a31f5d49e"}}
 
 
 def papers_from_source(link: str, into: Path) -> list[str]:
@@ -161,6 +169,56 @@ def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
     return inside
 
 
+def carried_ffmpeg(work: Path) -> tuple[Path, Path, str]:
+    """Fetch the earlier disk image named in CARRIED, check it and open it. Returns the folder in it that holds
+    ffmpeg and ffprobe, the folder with their papers, and the release it is from. The image stays open until the
+    build is over (its ffmpeg is read from it, together with the libraries next to it)."""
+    import hashlib
+
+    entry = CARRIED.get(platform.machine())
+    if sys.platform != "darwin" or not entry:
+        raise SystemExit(f"--ffmpeg-carried: no earlier disk image is named for {sys.platform} {platform.machine()}")
+    image = work / entry["file"]
+    link = f"https://github.com/juw12/sunting/releases/download/{entry['tag']}/{entry['file']}"
+    subprocess.run(["curl", "--location", "--fail", "--silent", "--show-error", "--retry", "3", "--output", str(image), link], check=True)
+    digest = hashlib.sha256()
+    with image.open("rb") as data:
+        for block in iter(lambda: data.read(1 << 20), b""):
+            digest.update(block)
+    if digest.hexdigest() != entry["sha256"]:
+        raise SystemExit(f"{link} is not the file it was: SHA-256 {digest.hexdigest()}, expected {entry['sha256']}")
+    mount = work / "earlier"
+    subprocess.run(["hdiutil", "attach", str(image), "-nobrowse", "-readonly", "-mountpoint", str(mount)], check=True, capture_output=True)
+    contents = mount / "Sunting.app" / "Contents"
+    papers = contents / "Resources" / "ffmpeg-licences"
+    for folder, _, names in os.walk(contents):  # the real files, not the links PyInstaller puts in Resources
+        tools = [Path(folder) / tool for tool in ("ffmpeg", "ffprobe")]
+        if all(tool.name in names and tool.is_file() and not tool.is_symlink() for tool in tools) and not Path(folder).is_symlink():
+            if not (papers / "inside.json").is_file():
+                raise SystemExit(f"{entry['file']} of {entry['tag']} holds an ffmpeg without its papers")
+            print(f"ffmpeg carried forward from {entry['file']} of {entry['tag']}: {folder}")
+            return Path(folder), papers, entry["tag"]
+    raise SystemExit(f"{entry['file']} of {entry['tag']} holds no ffmpeg and ffprobe")
+
+
+def carried_papers(app: Path, ffmpeg: Path, papers: Path, tag: str) -> dict:
+    """The papers of a carried ffmpeg: the earlier app's own, as they are, with a note where they come from.
+    Stops when the ffmpeg is not the one the papers were written for."""
+    folder = app / "Contents" / "Resources" / "ffmpeg-licences"
+    shutil.copytree(papers, folder, dirs_exist_ok=True)
+    inside = json.loads((folder / "inside.json").read_text(encoding="utf-8"))
+    now = (subprocess.run([str(ffmpeg), "-version"], capture_output=True, text=True).stdout.splitlines() or [""])[0]
+    if not now or now != inside.get("ffmpeg"):
+        raise SystemExit(f"the carried ffmpeg says '{now}', its papers are for '{inside.get('ffmpeg')}'")
+    if not inside.get("carried_from"):  # carried a second time, it is still from the release that built it
+        inside["carried_from"] = tag
+        (folder / "inside.json").write_text(json.dumps(inside, indent=1) + "\n", encoding="utf-8")
+        with (folder / "README.txt").open("a", encoding="utf-8") as sheet:
+            sheet.write(f"\nThis ffmpeg, the libraries it was linked with and these papers are the ones inside Sunting-macOS-Intel.dmg of\n"
+                        f"Sunting {tag}, carried into this version unchanged: Homebrew no longer makes ready-made packages for Intel Macs.\n")
+    return inside
+
+
 def disk_image(app: Path, out: Path, work: Path) -> Path:
     """The download: a disk image that holds the app and a shortcut to Applications to drag it onto."""
     dmg = out / DMG.get(platform.machine(), f"Sunting-macOS-{platform.machine()}.dmg")
@@ -180,6 +238,8 @@ def disk_image(app: Path, out: Path, work: Path) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ffmpeg", default="", help="folder with ffmpeg and ffprobe to pack inside the app")
+    parser.add_argument("--ffmpeg-carried", action="store_true",
+                        help="Intel Mac: pack the ffmpeg of the earlier disk image named in CARRIED, with its papers")
     parser.add_argument("--out", default=str(ROOT / "dist"))
     parser.add_argument("--dmg", action="store_true")
     parser.add_argument("--zip", action="store_true")
@@ -209,6 +269,12 @@ def main() -> int:
         options += ["--copy-metadata", package]
     if mac:
         options += ["--osx-bundle-identifier", "io.github.juw12.sunting"]
+    papers = tag = None
+    if args.ffmpeg_carried:
+        if args.ffmpeg:
+            parser.error("--ffmpeg and --ffmpeg-carried do not go together")
+        folder, papers, tag = carried_ffmpeg(work)
+        args.ffmpeg = str(folder)
     if args.ffmpeg:
         suffix = ".exe" if os.name == "nt" else ""
         for tool in ("ffmpeg", "ffprobe"):
@@ -225,9 +291,11 @@ def main() -> int:
                     CFBundleDisplayName="Sunting", LSApplicationCategoryType="public.app-category.video",
                     NSHumanReadableCopyright="MIT licence. ffmpeg keeps its own licence.")
         if args.ffmpeg:
-            inside = ffmpeg_papers(app, Path(args.ffmpeg).resolve() / "ffmpeg")
+            tool = Path(args.ffmpeg).resolve() / "ffmpeg"
+            inside = carried_papers(app, tool, papers, tag) if papers else ffmpeg_papers(app, tool)
             with_files = sum(1 for lib in inside["libraries"] if lib["licence_files"])
-            print(f"ffmpeg inside: {inside['ffmpeg']}; papers for {len(inside['libraries'])} libraries, licence files for {with_files}")
+            print(f"ffmpeg inside: {inside['ffmpeg']}; papers for {len(inside['libraries'])} libraries, licence files for {with_files}"
+                  + (f"; carried from {inside['carried_from']}" if inside.get("carried_from") else ""))
             if inside["needs_macos"]:
                 info.update(LSMinimumSystemVersion=inside["needs_macos"])
         plist.write_bytes(plistlib.dumps(info))
@@ -236,6 +304,8 @@ def main() -> int:
         if args.dmg:
             dmg = disk_image(app, out, work)
             print(f"made {dmg} ({dmg.stat().st_size // 1_000_000} MB)")
+        if papers:  # the earlier disk image is no longer needed
+            subprocess.run(["hdiutil", "detach", str(work / "earlier")], capture_output=True)
     else:
         print(f"made {out / 'Sunting'}")
         if args.zip:

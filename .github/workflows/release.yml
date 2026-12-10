@@ -143,8 +143,15 @@ jobs:
         run: |
           sw_vers
           uname -m
-          brew install ffmpeg-full
-          python scripts/build_app.py --out packed --ffmpeg "$(brew --prefix ffmpeg-full)/bin" --dmg
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # Homebrew no longer makes ready-made packages for Intel Macs: there "brew install ffmpeg-full" builds
+            # 84 packages from source and is not done inside this job's time. So the Intel app carries the ffmpeg
+            # of the last Intel disk image forward, unchanged and with its papers (scripts/build_app.py, CARRIED).
+            python scripts/build_app.py --out packed --ffmpeg-carried --dmg
+          else
+            brew install ffmpeg-full
+            python scripts/build_app.py --out packed --ffmpeg "$(brew --prefix ffmpeg-full)/bin" --dmg
+          fi
           ls -l packed/*.dmg
           hdiutil attach packed/Sunting-macOS-*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/sunting-image"
           ls -l "$RUNNER_TEMP/sunting-image"
@@ -161,6 +168,9 @@ jobs:
           # which macOS this one needs, for the release notes
           python -c "import json; print(json.load(open('user/Sunting.app/Contents/Resources/ffmpeg-licences/inside.json'))['needs_macos'].split('.')[0])" > "packed/$(basename packed/Sunting-macOS-*.dmg .dmg).needs-macos"
           cat packed/*.needs-macos
+          # and, for an ffmpeg carried forward from an earlier disk image, which release it is from
+          python -c "import json; print(json.load(open('user/Sunting.app/Contents/Resources/ffmpeg-licences/inside.json')).get('carried_from', ''))" > "packed/$(basename packed/Sunting-macOS-*.dmg .dmg).ffmpeg-from"
+          cat packed/*.ffmpeg-from
       - name: Take Homebrew away, so the app has only what is packed inside it
         run: |
           if [ -d /opt/homebrew ]; then sudo mv /opt/homebrew /opt/homebrew.away; fi
@@ -175,6 +185,7 @@ jobs:
           path: |
             packed/Sunting-macOS-*.dmg
             packed/Sunting-macOS-*.needs-macos
+            packed/Sunting-macOS-*.ffmpeg-from
           if-no-files-found: error
           compression-level: 0
 
@@ -270,6 +281,9 @@ jobs:
           def needs(name):
               sheet = pathlib.Path(name).with_suffix(".needs-macos")
               return f", macOS {sheet.read_text().strip()} or newer" if sheet.exists() and sheet.read_text().strip() else ""
+          def carried(name):
+              sheet = pathlib.Path(name).with_suffix(".ffmpeg-from")
+              return sheet.read_text().strip() if sheet.exists() else ""
           text = (mark + " " + " and ".join(f"`{name}` for {kinds[name]}{needs(name)}" for name in here) + ". "
                   "Open the disk image and drag Sunting to Applications. It is the editor in its own window with Python and ffmpeg inside. "
                   "It is not signed with an Apple developer certificate, so macOS stops it the first time: try to open it once, "
@@ -277,6 +291,8 @@ jobs:
                   "It is built from Homebrew's packages for the macOS of the machine that built it, so an older macOS does not open it. "
                   "The ffmpeg inside is Homebrew's ffmpeg-full build, under the GPL, passed on unchanged; its licence, its build settings "
                   "and where its source is are in `Sunting.app/Contents/Resources/ffmpeg-licences`. "
+                  + "".join(f"The ffmpeg in `{name}` is the one of the {carried(name)} disk image, carried over as it is, "
+                            "because Homebrew no longer makes ready-made packages for Intel Macs. " for name in here if carried(name)) +
                   "Each disk image was built on a GitHub Mac, opened there and the app in it started and checked before it was put here; "
                   "nobody has opened it on a Mac of their own yet.")
           if missing:

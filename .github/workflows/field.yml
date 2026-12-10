@@ -391,8 +391,15 @@ jobs:
         run: |
           sw_vers
           uname -m
-          brew install ffmpeg-full
-          python scripts/build_app.py --out packed --ffmpeg "$(brew --prefix ffmpeg-full)/bin" --dmg
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # Homebrew no longer makes ready-made packages for Intel Macs: there "brew install ffmpeg-full" builds
+            # 84 packages from source and is not done inside this job's time. So the Intel app carries the ffmpeg
+            # of the last Intel disk image forward, unchanged and with its papers (scripts/build_app.py, CARRIED).
+            python scripts/build_app.py --out packed --ffmpeg-carried --dmg
+          else
+            brew install ffmpeg-full
+            python scripts/build_app.py --out packed --ffmpeg "$(brew --prefix ffmpeg-full)/bin" --dmg
+          fi
           ls -l packed/*.dmg
           hdiutil attach packed/Sunting-macOS-*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/sunting-image"
           ls -l "$RUNNER_TEMP/sunting-image"
