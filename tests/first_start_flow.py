@@ -2,7 +2,8 @@
 
 Run by hand (python tests/first_start_flow.py); it needs Playwright and a browser. The server is the real one,
 only its answer to "is ffmpeg here" is set by this script: being fetched -> here, being fetched -> failed,
-and being fetched -> here but not answering yet -> here (the fault of two first starts on GitHub's Windows).
+and being fetched -> here but not answering yet -> here (assumed for one first start on GitHub's Windows; not seen).
+Part 5 is the camera card: none in the computer, then a made-up Sony card with two clips and a photo.
 It starts in an empty data folder, so nothing of yours is touched.
 """
 import os
@@ -15,6 +16,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("SUNTING_HOME", tempfile.mkdtemp(prefix="sunting-first-start-"))
+os.environ["SUNTING_CARD_ROOTS"] = ""  # no camera card, whatever is in this computer; part 5 puts one in
 
 from sunting import doctor, server  # noqa: E402
 
@@ -124,6 +126,36 @@ with sync_playwright() as play:
     NOW.update(ready=True, settling=False)
     page.wait_for_selector("#tools-note", state="detached", timeout=15000)
     note("and switches on by itself as well", buttons_off(page) == [False, False], buttons_off(page))
+
+    # 5. a camera card. With none in the computer the page offers to look and says where an a6400 keeps its video.
+    # With one in, it offers the folder with the video (PRIVATE/M4ROOT/CLIP), not the one with the photos (DCIM).
+    page.goto(address)
+    page.wait_for_selector("#find-card")
+    page.locator("#find-card").click()
+    told = ""
+    for _ in range(20):
+        told = page.locator("body").inner_text()
+        if "No camera card found" in told:
+            break
+        page.wait_for_timeout(300)
+    note("with no card in the computer the page says where an a6400 keeps its video", "PRIVATE\\M4ROOT\\CLIP" in told, told[-200:])
+    card = Path(tempfile.mkdtemp(prefix="sunting-card-"))
+    clips = card / "PRIVATE" / "M4ROOT" / "CLIP"
+    clips.mkdir(parents=True)
+    for name in ("C0001.MP4", "C0002.MP4", "C0001M01.XML"):
+        (clips / name).write_bytes(b"made up")
+    (card / "DCIM" / "100MSDCF").mkdir(parents=True)
+    (card / "DCIM" / "100MSDCF" / "DSC00001.JPG").write_bytes(b"made up")
+    os.environ["SUNTING_CARD_ROOTS"] = str(card)
+    page.goto(address)
+    page.wait_for_selector("#cards")
+    offered = page.locator("#cards").inner_text()
+    note("a card in the computer is offered by its video folder, not by its photo folder",
+         str(clips) in offered and "2 clips" in offered and "100MSDCF" not in offered, offered)
+    page.locator("#cards button").first.click()
+    chosen = page.locator('input[data-key="footage"]').input_value()
+    note("one click puts that folder in the field", chosen == str(clips), chosen)
+    page.screenshot(path=str(out / "first-start-card.png"))
     note("no page errors", not problems, problems)
     browser.close()
 

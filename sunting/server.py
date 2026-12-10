@@ -335,6 +335,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             if head == "state":
                 return self.send_json(state())
+            if head == "cards":
+                return self.send_json({"cards": ingest.find_cards()})
             if head == "project" and len(parts) == 2:
                 return self.send_json(project_view(core.load_project(parts[1])))
             if head == "job" and len(parts) == 2:

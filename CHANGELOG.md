@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.3 - 2026-12-10
+
+The camera card is found.
+
+- Why: the one thing this editor has not had is Juwen's own a6400 card, and the app pointed at the wrong folder for it. The example on the start page and the command in the README said D:\DCIM\100MSDCF. On an a6400 card that folder holds the photos. The video is in PRIVATE\M4ROOT\CLIP (Sony's Help Guide for the ILCE-6400).
+- A card that is in the computer is offered on the start page: the folder with the video, how many clips, the time of the newest, and a button that puts the folder in the field. Looked for: Sony XAVC S (PRIVATE\M4ROOT\CLIP), Sony AVCHD, Sony's plain MP4 folder, and DCIM one folder deep for phones and other cameras. With no card in, a button looks again and says where an a6400 keeps its video.
+- Where it looks: removable and fixed drives on Windows, /Volumes on a Mac, /media and /run/media on Linux. Network drives are left alone. Nothing is read from the card until Read my footage is pressed.
+- The example on the start page and in the README is now F:\PRIVATE\M4ROOT\CLIP.
+- Tests: four unit tests (116 in all) and three checks of the start page in a real browser with a made-up card (18 in that script now).
+- Corrected text: the entries of 0.11.1 and 0.11.2 said that two earlier first starts on GitHub's Windows machine had the same report. One had, the release run of 0.11.0. The one before 0.10.0 was another fault with another report. The downloads of 0.11.2 still carry the old sentences.
+- Not shown: a real card. None was in the computer this was made on; the card in the tests is a folder with the right names and files that are not video. The Mac and Linux places were not tried with a card either.
+
 ## 0.11.2 - 2026-12-10
 
 One answer about ffmpeg is from one moment.
@@ -8,17 +20,17 @@ One answer about ffmpeg is from one moment.
 - The cause, seen on that PC by asking the editor without a pause while it fetched ffmpeg: the fetch puts ffmpeg.exe in place, then ffprobe.exe. A question that comes between the two finds ffmpeg, does not find ffprobe, and then asks the new ffmpeg what it can do, which took 2.8 s. The fetch ended inside those seconds. The answer then said "ffprobe missing" from before the end and "nothing being fetched" from after it. That was true of no moment, and the page stopped asking on it, with its buttons off. By the page's code it then shows "ffmpeg is missing" and a Python command; the page itself was not seen.
 - What changed: the editor reads how the fetch stands before it looks at the tools, not after. A question that came while ffmpeg was being fetched is answered "being fetched", and the page asks again two seconds later. Asked the same way after the change: a question that took 1.3 s with the end of the fetch inside it was answered "being fetched", and the next one "ready".
 - Checks: one new test (112) with the fetch ending while the tools are looked at; it fails on the 0.11.1 code. What 0.11.1 added stays: it covers an ffmpeg that does not answer, which has not been seen to happen.
-- Not shown: that the two earlier cases on GitHub's Windows machine had this cause. Their reports say the same "not ready, nothing being fetched" and nothing more. With the page's own rhythm of one question every two seconds the mixed answer comes by chance: one run of that kind on the office PC did not have it.
+- Not shown: that the earlier case on GitHub's Windows machine (the release run of 0.11.0) had this cause. Its report says the same "not ready, nothing being fetched" and nothing more. With the page's own rhythm of one question every two seconds the mixed answer comes by chance: one run of that kind on the office PC did not have it.
 
 ## 0.11.1 - 2026-12-10
 
 The start page keeps asking when a new ffmpeg has not answered yet.
 
-- Why: the release of 0.11.0 stopped itself, so 0.11.0 has no downloads and this version carries its changes. On GitHub's Windows machine the packed program fetched ffmpeg on its first start, and the start page was last told "not ready, nothing being fetched" (14 of 15 checks, run 48496346729). It is the fault of the last run before 0.10.0 again. 0.10.0 made the editor answer "not yet" instead of failing when a new ffmpeg cannot be started for a moment, but after the fetch the page asked only once, and with that answer it stayed where it was, buttons off.
+- Why: the release of 0.11.0 stopped itself, so 0.11.0 has no downloads and this version carries its changes. On GitHub's Windows machine the packed program fetched ffmpeg on its first start, and the start page was last told "not ready, nothing being fetched" (14 of 15 checks, run 48496346729). The last run before 0.10.0 had also left the start page behind on a first start, with another report: there the page's first question got no answer at all. (Corrected on 10 Dec: this line first called the two one fault.) 0.10.0 made the editor answer "not yet" instead of failing when a new ffmpeg cannot be started for a moment, but after the fetch the page asked only once, and with that answer it stayed where it was, buttons off.
 - What changed: the editor now tells the page when ffmpeg is on the disk and has not answered yet. The page says "Checking ffmpeg. The buttons switch on when it answers." and asks again every two seconds. After a minute without an answer it says that ffmpeg is here but does not start, and to close Sunting and start it again. Before, it said that this ffmpeg cannot draw titles, which nobody knew at that point.
 - The same holds for a page that is opened just after the fetch has ended.
 - Checks: two new tests (111). One tells the three cases apart: ffmpeg did not answer, ffmpeg answered and has no title filter, ffmpeg is not there. The other asks that the program's own report waits while the page is still being told that ffmpeg has not answered. The start page in a real browser (`tests/first_start_flow.py`, 15 checks) has the new case and now runs in the click-through jobs of the field workflow; before it was run by hand.
-- Not shown: why the new ffmpeg did not answer. The page on GitHub's machine was not seen; the report of the run says what it was last told. A virus scanner holding the new file for a moment would explain it and is covered by the change. The fault came twice in the runs of this check on that kind of machine and not in the others, so a run that passes does not show the fix at work; the browser check with a made-up answer does.
+- Not shown: why the new ffmpeg did not answer. The page on GitHub's machine was not seen; the report of the run says what it was last told. A virus scanner holding the new file for a moment would explain it and is covered by the change. The fault came once in the runs of this check on that kind of machine and not in the others, so a run that passes does not show the fix at work; the browser check with a made-up answer does.
 
 ## 0.11.0 - 2026-12-10
 
