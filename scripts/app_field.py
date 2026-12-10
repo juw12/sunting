@@ -138,20 +138,21 @@ def main() -> int:
     note("it ends when its window is closed", code == 0, f"exit code {code}" if code is not None else "still running after 900 s, stopped by the check")
 
     if os.name == "nt":
-        # The window's engine (WebView2) is sent through a proxy that is not there, loopback included: the window
-        # opens and its page cannot load. Nothing in the program is switched; this is the fault from outside.
-        # The engine gets a folder of its own for this start: with the folder of the start before, it joins the browser
-        # process that start left behind, which knows nothing of the proxy, and the page loads (seen in run 48448913666).
-        empty_report = out / "window-empty.json"
-        nowhere = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>",
-                   "WEBVIEW2_USER_DATA_FOLDER": str(out / "window-empty-engine")}
+        # The window is told to find its browser engine (WebView2) in a folder with nothing in it, so the engine does not
+        # start and the window stays empty. Nothing in the program is switched; this is the fault from outside.
+        # (A proxy that is not there, given to the engine, leaves the window empty on an office PC but not on GitHub's
+        # machine, where the page loaded all the same: runs 48448913666 and 48450397454.)
+        empty_report, no_engine = out / "window-empty.json", out / "no-engine"
+        no_engine.mkdir(parents=True, exist_ok=True)
+        nowhere = {"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER": str(no_engine)}
         code, took = start(exe, [], {**environment, **nowhere, "SUNTING_WINDOW_TEST": str(empty_report)}, 400)
         empty = json.loads(empty_report.read_text(encoding="utf-8")) if empty_report.exists() else {}
         said = log.new()
-        result.update(empty_window=empty, empty_window_seconds=took, empty_window_log=said[-1500:])
-        note("a window that cannot load its page is not left empty: the editor opens in the browser",
+        result.update(empty_window=empty, empty_window_seconds=took, empty_window_log=said[-3000:])
+        why = next((line.strip()[:110] for line in said.splitlines() if "ouldn't find" in line or "initialization failed" in line), "the log does not say why")
+        note("a window whose browser engine does not start is not left empty: the editor opens in the browser",
              empty.get("window") == "browser" and empty.get("started") is True and "loading it again" in said and code == 0,
-             f"{took} s; window state '{empty.get('window')}', the page was loaded by {empty.get('browser', 'nothing')[-60:]}, exit code {code}")
+             f"{took} s; window state '{empty.get('window')}', the editor was loaded by {empty.get('browser', 'nothing')[-45:]}, exit code {code}; the log says: {why}")
 
     code, took = start(exe, ["doctor"], environment, 300)
     said = log.new()
