@@ -68,6 +68,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px 22px 120px; }
 }
 .tag.hot { color: var(--accent); border-color: var(--accent); }
 .warn { border-left: 3px solid var(--accent); padding: 8px 12px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.card-found { border: 1px solid var(--line, var(--muted)); padding: 8px 12px; font-size: 14px; overflow-wrap: anywhere; }
 
 /* start */
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 40px; align-items: start; padding-top: 24px; }

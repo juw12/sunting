@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -124,6 +126,53 @@ def scan(folder: str | Path) -> list[Path]:
     if not folder.is_dir():
         raise FileNotFoundError(f"folder not found: {folder}")
     return sorted(p for p in folder.rglob("*") if p.suffix.lower() in VIDEO_EXT and p.is_file())
+
+
+# Where cameras keep video on a card. A Sony a6400 writes XAVC S to PRIVATE/M4ROOT/CLIP; DCIM/100MSDCF on the same
+# card holds its photos (Sony's Help Guide for the ILCE-6400, "Importing images to the computer"). Sony's plain MP4
+# lies one folder deep (MP_ROOT/100ANV01), and so does DCIM, which is looked at last, for phones and other cameras.
+CARD_FOLDERS = (("PRIVATE/M4ROOT/CLIP", "Sony XAVC S"), ("PRIVATE/AVCHD/BDMV/STREAM", "Sony AVCHD"), ("MP_ROOT", "Sony MP4"), ("DCIM", "camera"))
+
+
+def card_roots() -> list[Path]:
+    """The places a camera card can show up on this computer. SUNTING_CARD_ROOTS, joined like PATH, replaces them."""
+    given = os.environ.get("SUNTING_CARD_ROOTS")
+    if given is not None:
+        return [Path(part) for part in given.split(os.pathsep) if part]
+    if sys.platform == "win32":
+        import ctypes
+        import string
+
+        kernel = ctypes.windll.kernel32
+        mask = kernel.GetLogicalDrives()
+        letters = [letter for bit, letter in enumerate(string.ascii_uppercase) if mask >> bit & 1]
+        # 2 is a removable drive, 3 a fixed one (some card readers say so). Network and disc drives can take long.
+        return [Path(letter + ":\\") for letter in letters if kernel.GetDriveTypeW(letter + ":\\") in (2, 3)]
+    if sys.platform == "darwin":
+        return sorted(Path("/Volumes").glob("*"))
+    return sorted(Path("/media").glob("*/*")) + sorted(Path("/run/media").glob("*/*"))
+
+
+def card_clips(folder: Path, deep: bool) -> list[Path]:
+    folders = [folder] + ([sub for sub in sorted(folder.iterdir()) if sub.is_dir()] if deep else [])
+    return [p for one in folders for p in sorted(one.iterdir()) if p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".") and p.is_file()]
+
+
+def find_cards(roots: list[Path] | None = None) -> list[dict]:
+    """Camera cards (or copies of one) with video on them, newest first: the folder to read, how many clips, the newest."""
+    found = []
+    for root in card_roots() if roots is None else roots:
+        for sub, kind in CARD_FOLDERS:
+            folder = Path(root) / sub
+            try:
+                clips = card_clips(folder, deep=sub in ("MP_ROOT", "DCIM")) if folder.is_dir() else []
+                newest = max((clip.stat().st_mtime for clip in clips), default=0.0)
+            except OSError:
+                continue  # a card pulled out, or a drive that does not answer
+            if clips:
+                found.append({"path": str(folder), "kind": kind, "clips": len(clips), "at": newest,
+                              "newest": time.strftime("%Y-%m-%d %H:%M", time.localtime(newest))})
+    return sorted(found, key=lambda card: card["at"], reverse=True)
 
 
 def describe(path: Path) -> dict:

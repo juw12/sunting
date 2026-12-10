@@ -25,7 +25,7 @@ const S = {
   boot: null, project: null, step: "footage", look: null, lookDirty: false, frameClip: null, job: null, toast: "",
   news: false, pick: null, engine: "builtin", mode: "preview", form: { name: "", footage: "", whisper: "base" }, params: {}, learn: { source: "", name: "" },
   stills: { before: "", after: "" }, saveTimer: 0, stillTimer: 0, toastTimer: 0, playing: null,
-  undo: [], redo: [], lastBeats: null, match: null, phone: null, scrub: { look: false, sound: true },
+  undo: [], redo: [], lastBeats: null, match: null, phone: null, scrub: { look: false, sound: true }, cards: null,
 };
 
 // ---------- helpers
@@ -225,6 +225,22 @@ function viewStart() {
     const picked = await api("pick/folder", {});
     if (picked.path) { S.form.footage = picked.path; draw(); }
   });
+  // A camera card that is in the computer is offered by name: an a6400 keeps its video in PRIVATE\M4ROOT\CLIP,
+  // not in the DCIM folder a person looks in first (that one holds the photos).
+  const lookForCards = async (asked) => {
+    let cards = [];
+    try { cards = (await api("cards")).cards || []; } catch (error) { cards = []; }
+    const changed = JSON.stringify(cards) !== JSON.stringify(S.cards || []);
+    S.cards = cards;
+    if (asked && !cards.length) say("No camera card found. A Sony a6400 keeps its video in PRIVATE\\M4ROOT\\CLIP on the card. Choose the folder by hand if yours is elsewhere.");
+    if (!S.project && changed) draw();
+  };
+  if (S.cards === null) { S.cards = []; lookForCards(false); }
+  const cardRows = S.cards.slice(0, 3).map((card) => h("div", { class: "row card-found" },
+    h("span", { class: "grow" }, h("b", {}, "Camera card found: "), h("span", { class: "mono" }, card.path),
+      h("span", { class: "muted" }, ` · ${card.clips} ${card.clips === 1 ? "clip" : "clips"}, newest ${card.newest}`)),
+    h("button", { class: "small", disabled: S.form.footage === card.path, onclick: () => { S.form.footage = card.path; draw(); } },
+      S.form.footage === card.path ? "Chosen" : "Use it")));
   return h("div", {},
     h("section", { class: "hero" },
       h("div", {},
@@ -239,8 +255,10 @@ function viewStart() {
         doctor.whisper ? null : h("p", { class: "warn" }, "Whisper is not installed, so speech will not be captioned. pip install faster-whisper"),
         h("label", { class: "field" }, h("span", {}, "Folder with your clips"),
           h("div", { class: "row" },
-            h("input", { class: "grow", type: "text", "data-key": "footage", value: S.form.footage, placeholder: "D:\\DCIM\\100MSDCF", oninput: (e) => { S.form.footage = e.target.value; } }),
+            h("input", { class: "grow", type: "text", "data-key": "footage", value: S.form.footage, placeholder: "F:\\PRIVATE\\M4ROOT\\CLIP", oninput: (e) => { S.form.footage = e.target.value; } }),
             h("button", { onclick: browse }, "Choose…"))),
+        cardRows.length ? h("div", { class: "stack", id: "cards" }, cardRows)
+          : h("button", { class: "ghost small", id: "find-card", onclick: () => lookForCards(true) }, "Look for a camera card"),
         h("label", { class: "field" }, h("span", {}, "Project name (optional)"),
           h("input", { type: "text", "data-key": "name", value: S.form.name, placeholder: "Day 12", oninput: (e) => { S.form.name = e.target.value; } })),
         doctor.whisper ? h("label", { class: "field" }, h("span", {}, "Listening to speech"),
