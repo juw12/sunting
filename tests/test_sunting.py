@@ -999,6 +999,32 @@ def test_a_short_made_up_ending_is_left_out():
     assert analyze.made_up_ending([], 5.0) == 0
 
 
+# The words of a later field run, as Whisper wrote them: the same talk ended on "research, and you're going to have
+# to do that." Two of the eight made-up words are sure ("to" 0.82, "to" 0.54), and six have no length at all.
+ENDS_MADE_UP_SURE = [(58.2, 58.81, "in", 0.99), (58.81, 59.31, "research,", 1.0), (59.31, 59.31, "and", 0.0), (59.31, 59.69, "you're", 0.09),
+                     (59.69, 59.69, "going", 0.07), (59.69, 59.69, "to", 0.82), (59.69, 59.77, "have", 0.11), (59.77, 59.79, "to", 0.54),
+                     (59.79, 59.79, "do", 0.05), (59.79, 59.79, "that.", 0.15)]
+
+
+def test_a_made_up_ending_with_sure_words_inside_is_left_out():
+    words = sure(ENDS_MADE_UP_SURE)
+    # the rule for unsure words stops at the sure "to" and the last-moment rule takes "do that.": six words stayed
+    assert analyze.cut_off(words, 60.007) == 2 and not any(analyze.unsayable(words, "en"))
+    assert analyze.made_up_ending(words, 60.007, "en") == 8, "the eight made-up words go, and the sure word before them stays"
+    # the same words with time to say them are talk, whatever Whisper thinks of them
+    paced = sure([(50.0 + 0.3 * index, 50.25 + 0.3 * index, word, p) for index, (_s, _e, word, p) in enumerate(ENDS_MADE_UP_SURE)])
+    assert analyze.made_up_ending(paced, 53.2, "en") == 0
+    # written with no length but all of them sure: kept. Whisper's clock alone does not take words out.
+    assert analyze.made_up_ending([dict(word, p=0.9) for word in words], 60.007, "en") == 0
+    # one unsure word among fast sure ones at the end is not an ending made up
+    mostly = sure([(58.81, 59.31, "research,", 1.0), (59.31, 59.31, "so", 0.2), (59.31, 59.5, "that", 0.9), (59.5, 59.5, "is", 0.8), (59.5, 59.8, "it.", 0.9)])
+    assert analyze.made_up_ending(mostly, 60.007, "en") == 0
+    # followed by two seconds of silence it is not the end of the recording
+    assert analyze.made_up_ending(words, 62.0, "en") == 0
+    # the shorter ending of the earlier run is found as before
+    assert analyze.made_up_ending(sure(ENDS_MADE_UP), 60.007, "en") == 6
+
+
 def test_a_short_made_up_ending_does_not_reach_the_transcript(tmp_path, monkeypatch):
     import wave
     from types import SimpleNamespace
@@ -1126,9 +1152,12 @@ def two_thoughts(project, monkeypatch):
     said = spoken("I am so glad that you asked me that today.", 0.5, 0.3) \
         + spoken("Later we all went outside to look at the bridge.", 12.0, 0.3)  # 8 s of nothing before it: a new thought
     steady = [{"t": i * 0.25, "sharp": 80.0, "bright": 0.45, "clipped": 0.0, "motion": 0.01, "shift": 0.0} for i in range(80)]
-    real = analyze.load
+    # The other clips are made the same on every computer: 20 steady seconds each, nobody talking. (Read from the test
+    # files, their scores differ a little from one ffmpeg to the next, and with them which piece is left for a join.)
+    for clip in shoot["clips"][1:]:
+        clip.update(duration=20.0, score=60)
     monkeypatch.setattr(analyze, "load", lambda _project, clip_id: {"samples": steady, "speech": [[0.5, 4.2], [12.0, 15.4]], "segments": said}
-                        if clip_id == talker["id"] else real(project, clip_id))
+                        if clip_id == talker["id"] else {"samples": steady, "speech": [], "segments": []})
     return shoot
 
 

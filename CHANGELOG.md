@@ -11,7 +11,8 @@ A shot you have seen before lies over the join of two takes, and the talk goes o
 - On the Review Board every take lists the shots that lie over it ("C0003.MP4 over the join with cut 6 · 1.0 s") with a × to take the shot off. Taking a shot off a join takes both halves. In the count of what you changed this is "uncovered". First cuts kept before 0.11.0 do not say what lay over a take, so for them it stays 0.
 - The pace number (cuts per minute) on the board and in the plan now counts picture changes: a shot over the middle of a take is two, one over an end is one, and a join that a shot lies across is none.
 - Export: a shot over the end of a take holds to the last frame before the join, so the speaker cannot flash for one frame between the two halves. The end of a take can be trimmed and the shot stays on it.
-- Three new tests (108), one new check in the click-through of the editor (47) and one new check of the whole card (29).
+- Speech: the field run on the released 0.10.0 ended the 60 s talk on eight made-up words, "and you're going to have to do that." Whisper was sure of two of them, so the rule for unsure last words stopped there and six stayed in the transcript. Six of the eight had no length at all. An ending like that is now left out too: it starts on an unsure word, is written faster than anyone talks, two thirds of it or more is unsure and half of its words or more have no length. Tested on the words of that one run. A wrong ending that Whisper is sure of, with times that could be said, still gets through.
+- Four new tests (109), one new check in the click-through of the editor (47) and one new check of the whole card (29).
 - Not known: if a person likes it. The rule comes from the remarks of two models that saw stills and words, not from an editor who watched it play. Tested on made-up takes and one sample card.
 
 ## 0.10.0 - 2026-12-10
