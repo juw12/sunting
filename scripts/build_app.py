@@ -60,7 +60,7 @@ def mac_icon(work: Path) -> Path:
 
 
 DMG = {"arm64": "Sunting-macOS-AppleSilicon.dmg", "x86_64": "Sunting-macOS-Intel.dmg"}
-PAPERS = ("LICEN", "COPYING", "NOTICE", "COPYRIGHT")  # how the licence files in a Homebrew package begin
+PAPERS = ("LICEN", "COPYING", "NOTICE", "COPYRIGHT")  # what the names of the licence files in a Homebrew package hold
 
 
 def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
@@ -85,10 +85,14 @@ def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
         for entry in json.loads(brew_says("info", "--json=v2", *names))["formulae"]:
             name = entry["name"]
             keg = (prefix / "opt" / name).resolve()
-            papers = sorted(path for path in keg.iterdir() if path.is_file() and path.name.upper().startswith(PAPERS)) if keg.is_dir() else []
+            # A licence file by any of its usual names (leptonica-license.txt), or a folder of them (glib: LICENSES).
+            papers = sorted(path for path in keg.iterdir() if any(word in path.name.upper() for word in PAPERS)) if keg.is_dir() else []
             for paper in papers:
                 (folder / name).mkdir(exist_ok=True)
-                shutil.copyfile(paper, folder / name / paper.name)
+                if paper.is_dir():
+                    shutil.copytree(paper, folder / name / paper.name, dirs_exist_ok=True)
+                else:
+                    shutil.copyfile(paper, folder / name / paper.name)
             # The version is the one that is installed (the folder Homebrew keeps it in), which is what went into the app.
             # The source link is Homebrew's for its current recipe; when that is another version, the sheet says so.
             stable = entry["versions"]["stable"]

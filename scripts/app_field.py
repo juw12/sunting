@@ -169,7 +169,7 @@ def main() -> int:
         papers = whole / "Contents" / "Resources" / "ffmpeg-licences"
         sheet = json.loads((papers / "inside.json").read_text(encoding="utf-8")) if (papers / "inside.json").exists() else {}
         libraries = sheet.get("libraries", [])
-        with_files = [lib["name"] for lib in libraries if lib.get("licence_files") and all((papers / lib["name"] / name).is_file() for name in lib["licence_files"])]
+        with_files = [lib["name"] for lib in libraries if lib.get("licence_files") and all((papers / lib["name"] / name).exists() for name in lib["licence_files"])]
         result["ffmpeg_inside"] = {key: sheet.get(key, "") for key in ("ffmpeg", "built_on", "needs_macos")} | {
             "libraries": len(libraries), "with_licence_files": len(with_files),
             "without_licence_files": sorted(lib["name"] for lib in libraries if lib["name"] not in with_files),
