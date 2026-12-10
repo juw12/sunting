@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -94,7 +95,8 @@ def main() -> int:
     exe, whole = program(Path(args.folder).resolve())
     home, out = Path(args.home).resolve(), Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    result: dict = {"version": version(), "system": sys.platform}
+    result: dict = {"version": version(), "system": sys.platform, "machine": platform.machine(),
+                    "macos": platform.mac_ver()[0]}
 
     files = [path for path in whole.rglob("*") if path.is_file()] if whole.exists() else []
     size = sum(path.stat().st_size for path in files)
@@ -129,6 +131,20 @@ def main() -> int:
     inside = sorted(path.name for path in whole.rglob("ffmpeg*") if path.is_file())
     note("it has ffmpeg without anyone installing one", seen.get("ffmpeg") is True,
          f"fetched by the program into its data folder: {fetched}" if fetched else f"packed inside: {inside}" if inside else "found somewhere on this machine")
+    if sys.platform == "darwin" and inside:  # an ffmpeg that is passed on inside the app has to bring its papers
+        papers = whole / "Contents" / "Resources" / "ffmpeg-licences"
+        sheet = json.loads((papers / "inside.json").read_text(encoding="utf-8")) if (papers / "inside.json").exists() else {}
+        libraries = sheet.get("libraries", [])
+        with_files = [lib["name"] for lib in libraries if lib.get("licence_files") and all((papers / lib["name"] / name).is_file() for name in lib["licence_files"])]
+        result["ffmpeg_inside"] = {key: sheet.get(key, "") for key in ("ffmpeg", "built_on", "needs_macos")} | {
+            "libraries": len(libraries), "with_licence_files": len(with_files),
+            "without_licence_files": sorted(lib["name"] for lib in libraries if lib["name"] not in with_files)}
+        note("the ffmpeg packed inside brings its licence, its build settings and where its source is",
+             "General Public License" in sheet.get("licence", "") and "--enable" in sheet.get("settings", "")
+             and (papers / "README.txt").is_file() and all(lib.get("source") for lib in libraries)
+             and (not libraries or libraries[0]["name"] in with_files),
+             f"{sheet.get('ffmpeg', 'no sheet')}; {len(libraries)} libraries named with their source, licence files for {len(with_files)}; "
+             f"needs macOS {sheet.get('needs_macos') or 'not said'}")
     first, told = seen.get("first_start", ""), seen.get("page_told", {})
     note("on a first start the start page is not left saying that ffmpeg is missing",
          (first == "fetched" and told.get("ready") is True and told.get("fetch") == "") if fetched else first == "",
