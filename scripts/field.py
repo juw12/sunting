@@ -541,6 +541,18 @@ def card(args) -> int:
             cv2.putText(tile, f"{beat['id']} {beat['role']}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4)
             cv2.putText(tile, f"{beat['id']} {beat['role']}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
             tiles.append(tile)
+        # a shot over the end of this take is on the screen at the join: one more still, from the middle of that half
+        for cut in edge(beat, "end"):
+            half = cut["out"] - cut["in"]
+            join_file = out / f"card-{beat['id']}-join.jpg"
+            still(record["path"], max(clock, clock + length - half / 2), join_file)
+            tile = cv2.imread(str(join_file))
+            join_file.unlink(missing_ok=True)
+            if tile is not None:
+                tile = cv2.resize(tile, (round(tile.shape[1] * 320 / tile.shape[0]), 320))
+                cv2.putText(tile, f"over the end of {beat['id']}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 4)
+                cv2.putText(tile, f"over the end of {beat['id']}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+                tiles.append(tile)
         clock += length
     if tiles:
         wide = max(tile.shape[1] for tile in tiles)
@@ -552,7 +564,9 @@ def card(args) -> int:
     core.write_json(out / "card.json", {
         "clips": table, "first_take": [0, stop], "second_take": [start, stop], "said_twice": repeated,
         "beats": [{"id": beat["id"], "role": beat["role"], "type": beat["type"], "clip": name_of(beat["clip"]) if beat["type"] != "card" else "",
-                   "in": beat.get("in"), "out": beat.get("out"), "reason": beat.get("reason", "")} for beat in beats],
+                   "in": beat.get("in"), "out": beat.get("out"), "reason": beat.get("reason", ""),
+                   "over": [{"clip": name_of(cut["clip"]), "in": cut["in"], "out": cut["out"], "edge": cut.get("edge", "")}
+                            for cut in beat.get("cutaways", [])]} for beat in beats],
         "lines_kept": [[name_of(take["clip"]), take["in"], take["out"], take["text"]] for take in takes],
         "frames": [counted_frames, planned], "seconds": record["seconds"], "sync": sync,
     })
