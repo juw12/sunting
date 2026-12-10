@@ -5,7 +5,7 @@ name: field checks
 #   the phone page in Safari's engine at iPhone size and in the iOS Simulator; the Android app in an emulator;
 #   a6400 S-Log3 and HLG camera files; real speech; a whole card (two takes, shots, spoiled shots); a style learned from a video link;
 #   the title designs drawn by all three title engines (built-in, Remotion, HyperFrames);
-#   the packed program (Sunting.exe, Sunting.app) built and started with no Python on its PATH.
+#   the packed program (Sunting.exe, and Sunting.app for both kinds of Mac) built and started with no Python on its PATH.
 # Started by hand: Actions > field checks > Run workflow ("only" runs a single job).
 on:
   workflow_dispatch:
@@ -366,7 +366,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15, macos-15-intel]  # macos-15 is an Apple-silicon Mac; both Macs run macOS 15, so both disk images open on macOS 15 and newer
     defaults:
       run:
         shell: bash
@@ -385,27 +385,57 @@ jobs:
         run: |
           python scripts/build_app.py --out packed --zip
           python -c "import zipfile; zipfile.ZipFile('packed/Sunting-Windows-App.zip').extractall('user')"
-      - name: Pack it (macOS, with ffmpeg inside)
+      - name: Pack it (macOS, with ffmpeg inside), make the disk image, take the app out of it like a user
         if: runner.os == 'macOS'
         run: |
+          sw_vers
+          uname -m
           brew install ffmpeg-full
-          python scripts/build_app.py --out user --ffmpeg "$(brew --prefix ffmpeg-full)/bin"
+          python scripts/build_app.py --out packed --ffmpeg "$(brew --prefix ffmpeg-full)/bin" --dmg
+          ls -l packed/*.dmg
+          hdiutil attach packed/Sunting-macOS-*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/sunting-image"
+          ls -l "$RUNNER_TEMP/sunting-image"
+          mkdir user
+          ditto "$RUNNER_TEMP/sunting-image/Sunting.app" user/Sunting.app
+          hdiutil detach "$RUNNER_TEMP/sunting-image"
+          rm -rf packed/Sunting.app
+          cat user/Sunting.app/Contents/Resources/ffmpeg-licences/README.txt
+          # The seal on the app must still be whole after the trip through the disk image: macOS calls a downloaded
+          # app with a broken seal "damaged" and offers no way to open it.
+          codesign --verify --deep --strict --verbose=2 user/Sunting.app
+          codesign -dv user/Sunting.app 2>&1 | grep -E "Signature|Identifier|flags" || true
+          spctl --assess --type execute -vv user/Sunting.app || echo "(expected: not signed with an Apple developer certificate, so macOS asks the first time)"
       - name: Take Homebrew away (macOS), so the app has only what is packed inside it
         if: runner.os == 'macOS'
         run: |
-          sudo mv /opt/homebrew /opt/homebrew.away
-          ls /opt
+          if [ -d /opt/homebrew ]; then sudo mv /opt/homebrew /opt/homebrew.away; fi
+          for folder in Cellar opt; do
+            if [ -d "/usr/local/$folder" ]; then sudo mv "/usr/local/$folder" "/usr/local/$folder.away"; fi
+          done
+          ls /opt /usr/local
       - name: Start it as a user would, with no Python on its PATH
         run: python scripts/app_field.py user --home "$RUNNER_TEMP/sunting-app-home" --out field-out
       - name: Put Homebrew back (macOS)
         if: always() && runner.os == 'macOS'
-        run: if [ -d /opt/homebrew.away ]; then sudo mv /opt/homebrew.away /opt/homebrew; fi
+        run: |
+          if [ -d /opt/homebrew.away ]; then sudo mv /opt/homebrew.away /opt/homebrew; fi
+          for folder in Cellar opt; do
+            if [ -d "/usr/local/$folder.away" ]; then sudo mv "/usr/local/$folder.away" "/usr/local/$folder"; fi
+          done
       - name: Keep the Windows program of this run for a day, to start it on another PC before a release
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: program-windows
           path: packed/Sunting-Windows-App.zip
+          retention-days: 1
+          compression-level: 0
+      - name: Keep the Mac program of this run for a day, to open it on a real Mac before a release
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: program-${{ matrix.os }}
+          path: packed/Sunting-macOS-*.dmg
           retention-days: 1
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
