@@ -84,7 +84,10 @@ def start_window(exe: Path, environment: dict, wait: float, report: Path, log: P
         running.kill()
         running.wait()
         return None, round(time.time() - began, 1), marks
-    return running.returncode, round(time.time() - began, 1), marks
+    took = round(time.time() - began, 1)
+    if "page" not in marks and report.exists():  # written and gone between two looks: the file itself says when
+        marks["page"] = min(took, round(max(0.0, report.stat().st_mtime - began), 1))
+    return running.returncode, took, marks
 
 
 def where(marks: dict, took: float) -> str:

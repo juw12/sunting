@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 - 2026-12-10
+
+The Mac program is a release download, for both kinds of Mac.
+
+- Two new downloads: `Sunting-macOS-AppleSilicon.dmg` (M1 and later) and `Sunting-macOS-Intel.dmg`. Open the disk image and drag Sunting to Applications. It is the editor in its own window with Python and ffmpeg inside, so the Mac needs neither. It needs macOS 15 or newer.
+- The release builds each one on a GitHub Mac of its kind, opens the disk image, copies the app out the way a user does, moves Homebrew away and runs the 15 checks of the packed program on it. A disk image that fails is left out, and the release notes say so. The other downloads do not wait for the Macs.
+- It is not signed with an Apple developer certificate, so macOS stops it the first time: try to open it once, then System Settings, Privacy & Security, Open Anyway. The build checks that the app's own seal is whole after the trip through the disk image (macOS calls an app with a broken seal damaged and offers no way to open it) and records that macOS's own check answers `rejected`, as it does for every app without a certificate.
+- The ffmpeg inside is Homebrew's `ffmpeg-full` build, under the GNU General Public License, version 3 or later. It is passed on unchanged, as a program of its own that Sunting starts. Its papers are in `Sunting.app/Contents/Resources/ffmpeg-licences`: its licence, its build settings, and for each of the 103 libraries it was linked with the version, the licence, where the source is and the licence files. Homebrew's packages bring no licence file for glib and leptonica, so theirs are taken from the library's source; `ca-certificates`, a list of certificates, has none. Where Homebrew's source link is for another version than the one inside, the sheet says so (one library in the Intel image). This is my reading of what the licence asks of someone who passes the program on, not a lawyer's.
+- Found while checking: on GitHub's macOS 15 machines the app took about 40 s to start, every time, and 35 s of that passed before its first word in the log. A sample of the waiting program showed Python's own web server asking the system for the name behind 127.0.0.1, an answer nothing uses. The editor's server no longer asks. After that the app's own code ran after 0.8 s and the window was loaded and closed again after 4.7 s on the Apple-silicon machine, and after 1.2 s and 4.8 s on the Intel one (13.4 s on its first start there). `python -m sunting` uses the same server, so it no longer waits there either. Whether a Mac at home ever waited like this is not known.
+- The check of the packed program now says where the time of a start goes (its own code runs, the page is loaded, the program is gone), starts the Mac app three times and checks the papers of the ffmpeg inside. One new test (100).
+- Not shown: nobody has opened either disk image on a Mac of their own, so what macOS says to one that came through a browser was not seen (the machine that checked it had built it). The Intel image was started on GitHub's Intel Mac, not yet on the Intel MacBook Pro the app was first made on. The Intel image carries ffmpeg 9.0.1 and the Apple-silicon one 9.1: that is what Homebrew had for each.
+
 ## 0.8.2 - 2026-12-09
 
 A window that stays empty is not left that way.

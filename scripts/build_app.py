@@ -11,7 +11,7 @@
 --zip            on Windows, also write Sunting-Windows-App.zip next to the folder (the release download).
 
 The build is for the kind of computer it runs on (an Intel Mac makes an Intel app). It is not signed with a
-developer certificate: on another Mac, right-click the app and choose Open the first time.
+developer certificate: on another Mac, try to open it once, then System Settings, Privacy & Security, Open Anyway.
 
 An ffmpeg packed inside is passed on to whoever gets the app, so its papers go in with it
 (Contents/Resources/ffmpeg-licences): its licence, its build settings and, for a Homebrew build, every library
