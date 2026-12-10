@@ -125,6 +125,13 @@ def main() -> int:
          seen.get("started") is True and any(call.startswith("/api/state") for call in seen.get("page_calls", []))
          and seen.get("window") in ("window", "reloaded"),
          f"{took} s; the window is {seen.get('browser', 'not seen')}{how}")
+    if sys.platform == "darwin":  # macOS looks through an app the first time it is opened: a second start shows what that cost
+        again = out / "window-again.json"
+        _, took_again = start(exe, [], {**environment, "SUNTING_WINDOW_TEST": str(again)}, 900)
+        seen_again = json.loads(again.read_text(encoding="utf-8")) if again.exists() else {}
+        result.update(window_seconds_again=took_again, window_again=seen_again.get("window", ""))
+        log.new()
+        print(f"     a second start: {took_again} s (the first: {took} s), window state '{seen_again.get('window')}'", flush=True)
     note("it is the packed program, in the version of the source", seen.get("packed") is True and seen.get("version") == version(),
          f"packed {seen.get('packed')}, version {seen.get('version')} (source {version()})")
     fetched = sorted(path.name for path in (home / "bin").glob("ff*")) if (home / "bin").exists() else []
