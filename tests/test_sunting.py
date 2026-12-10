@@ -270,6 +270,23 @@ def test_board_edits_are_checked_before_they_are_saved(site, planned):
     assert reply.status == 400 or kept["out"] <= 4.3  # refused, or clamped to the clip's length
 
 
+def test_the_server_starts_without_asking_for_this_computers_name(monkeypatch):
+    # Python's own server looks 127.0.0.1 up by number on every start; on GitHub's macOS 15 machines that took 35 s.
+    import socket
+
+    def asked(*_):
+        raise AssertionError("the server asked the system for a name")
+
+    monkeypatch.setattr(socket, "getfqdn", asked)
+    monkeypatch.setattr(socket, "gethostbyaddr", asked)
+    web = server.make_server(0)
+    try:
+        assert web.server_address[0] == "127.0.0.1" and web.server_name == "127.0.0.1"
+        assert web.server_port == web.server_address[1] > 0
+    finally:
+        web.server_close()
+
+
 # ---------- version history and engines
 def test_changelog_matches_the_version():
     entries = core.read_json(Path(sunting.__file__).parent / "changelog.json")
@@ -702,7 +719,7 @@ def test_the_end_of_a_sentence_is_never_used_without_its_beginning(project, monk
     assert seen, "no template used the second half, so nothing was checked"
 
 
-# ---------- 0.9.0: shots go between thoughts, not between a question and its answer
+# ---------- 0.10.0: shots go between thoughts, not between a question and its answer
 def test_a_question_and_its_answer_are_not_parted_by_shots(project, monkeypatch):
     shoot = json.loads(json.dumps(project))
     talker = shoot["clips"][0]
@@ -1048,7 +1065,7 @@ def test_what_was_changed_after_the_first_cut_is_counted():
                      {"id": "b3", "type": "talk", "clip": "T", "in": 1.0, "out": 4.0, "enabled": True, "phrases": [{"s": 0, "e": 1, "text": "so today"}]},
                      shot("b4", "B"), shot("b5", "C"), shot("b6", "D")]}
     first = planner.first_cut(edl)
-    assert len(first) == 6 and planner.changes(None, edl) is None  # an edit made before 0.9.0 has no first cut to compare with
+    assert len(first) == 6 and planner.changes(None, edl) is None  # an edit made before 0.10.0 has no first cut to compare with
     same = planner.changes(first, edl)
     assert same["fixes"] == 0 and same["first"] == 6 and same["line"].startswith("Nothing changed")
     beats = edl["beats"]

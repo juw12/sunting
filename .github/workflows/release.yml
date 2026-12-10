@@ -1,7 +1,8 @@
 name: release
 
 # Every download is built here from the release tag: Windows zip, macOS zip, Android app,
-# and the Windows program with Python inside (started and checked before it is published).
+# the Windows program with Python inside and the Mac program with Python and ffmpeg inside, one for each
+# kind of Mac (each program is started and checked before it is published).
 on:
   push:
     tags: ["v*"]
@@ -117,6 +118,66 @@ jobs:
           path: packed/Sunting-Windows-App.zip
           if-no-files-found: error
 
+  mac:
+    name: Mac program (ffmpeg inside) for ${{ matrix.kind }} Macs, built and started
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false  # one kind of Mac does not wait for the other
+      matrix:
+        include:
+          - os: macos-15  # not macos-latest: the app needs the macOS it was built on or newer, and 15 reaches more Macs
+            kind: Apple-silicon
+          - os: macos-15-intel
+            kind: Intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: What the program is packed from
+        run: python -m pip install -r requirements.txt pyinstaller pywebview
+      - name: Pack it with ffmpeg inside, make the disk image, take the app out of it like a user
+        run: |
+          sw_vers
+          uname -m
+          brew install ffmpeg-full
+          python scripts/build_app.py --out packed --ffmpeg "$(brew --prefix ffmpeg-full)/bin" --dmg
+          ls -l packed/*.dmg
+          hdiutil attach packed/Sunting-macOS-*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/sunting-image"
+          ls -l "$RUNNER_TEMP/sunting-image"
+          mkdir user
+          ditto "$RUNNER_TEMP/sunting-image/Sunting.app" user/Sunting.app
+          hdiutil detach "$RUNNER_TEMP/sunting-image"
+          rm -rf packed/Sunting.app
+          cat user/Sunting.app/Contents/Resources/ffmpeg-licences/README.txt
+          # The seal on the app must still be whole after the trip through the disk image: macOS calls a downloaded
+          # app with a broken seal "damaged" and offers no way to open it.
+          codesign --verify --deep --strict --verbose=2 user/Sunting.app
+          codesign -dv user/Sunting.app 2>&1 | grep -E "Signature|Identifier|flags" || true
+          spctl --assess --type execute -vv user/Sunting.app || echo "(expected: not signed with an Apple developer certificate, so macOS asks the first time)"
+          # which macOS this one needs, for the release notes
+          python -c "import json; print(json.load(open('user/Sunting.app/Contents/Resources/ffmpeg-licences/inside.json'))['needs_macos'].split('.')[0])" > "packed/$(basename packed/Sunting-macOS-*.dmg .dmg).needs-macos"
+          cat packed/*.needs-macos
+      - name: Take Homebrew away, so the app has only what is packed inside it
+        run: |
+          if [ -d /opt/homebrew ]; then sudo mv /opt/homebrew /opt/homebrew.away; fi
+          for folder in Cellar opt; do
+            if [ -d "/usr/local/$folder" ]; then sudo mv "/usr/local/$folder" "/usr/local/$folder.away"; fi
+          done
+      - name: Start it as a user would, with no Python on its PATH (this disk image waits for it)
+        run: python scripts/app_field.py user --home "$RUNNER_TEMP/sunting-app-home" --out field-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-${{ matrix.os }}
+          path: |
+            packed/Sunting-macOS-*.dmg
+            packed/Sunting-macOS-*.needs-macos
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
     name: Put the downloads on the release
     needs: [test, desktop, android, app]
@@ -164,3 +225,67 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Sunting ${TAG#v}" --notes-file notes.md --verify-tag
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/Sunting-Windows-App.zip out/Sunting-Windows.zip out/Sunting-macOS.zip out/Sunting-android.apk out/SHA256SUMS.txt
+
+  publish-mac:
+    name: Put the Mac programs on the release
+    # The Mac programs follow the other downloads: a Mac that GitHub is slow to hand out, or one kind of Mac
+    # that fails, does not hold back the rest. A disk image is only added after it was started and checked.
+    needs: [publish, mac]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          pattern: mac-*
+          merge-multiple: true
+      - name: Checksums and release notes
+        run: |
+          mkdir -p out
+          cd out
+          ls -l
+          if ! ls Sunting-macOS-*.dmg > /dev/null 2>&1; then
+            echo "No Mac program passed its checks; the release stays as it is."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt
+          grep -v "\.dmg$" SHA256SUMS.txt > sums.txt || true
+          sha256sum Sunting-macOS-*.dmg >> sums.txt
+          mv sums.txt SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > body.md
+          python3 - <<'EOF'
+          import pathlib
+          kinds = {"Sunting-macOS-AppleSilicon.dmg": "Apple-silicon Macs (M1 and later)", "Sunting-macOS-Intel.dmg": "Intel Macs"}
+          here = [name for name in kinds if pathlib.Path(name).exists()]
+          missing = [name for name in kinds if name not in here]
+          mark = "Mac program:"
+          body = pathlib.Path("body.md").read_text(encoding="utf-8").split("\n" + mark)[0].rstrip()
+          def needs(name):
+              sheet = pathlib.Path(name).with_suffix(".needs-macos")
+              return f", macOS {sheet.read_text().strip()} or newer" if sheet.exists() and sheet.read_text().strip() else ""
+          text = (mark + " " + " and ".join(f"`{name}` for {kinds[name]}{needs(name)}" for name in here) + ". "
+                  "Open the disk image and drag Sunting to Applications. It is the editor in its own window with Python and ffmpeg inside. "
+                  "It is not signed with an Apple developer certificate, so macOS stops it the first time: try to open it once, "
+                  "then System Settings, Privacy & Security, Open Anyway. "
+                  "It is built from Homebrew's packages for the macOS of the machine that built it, so an older macOS does not open it. "
+                  "The ffmpeg inside is Homebrew's ffmpeg-full build, under the GPL, passed on unchanged; its licence, its build settings "
+                  "and where its source is are in `Sunting.app/Contents/Resources/ffmpeg-licences`. "
+                  "Each disk image was built on a GitHub Mac, opened there and the app in it started and checked before it was put here; "
+                  "nobody has opened it on a Mac of their own yet.")
+          if missing:
+              text += " Not in this release, because its build or its checks did not pass: " + ", ".join(f"`{name}`" for name in missing) + "."
+          pathlib.Path("notes.md").write_text(body + "\n\n" + text + "\n", encoding="utf-8")
+          EOF
+          cat notes.md
+      - name: Release
+        run: |
+          cd out
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber Sunting-macOS-*.dmg SHA256SUMS.txt
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
