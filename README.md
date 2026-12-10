@@ -16,6 +16,8 @@ A local AI video editor for Sony a6400 and iPhone 15 Pro footage. You give it a 
 
 Windows, with no Python on the computer: download `Sunting-Windows-App.zip` from the [latest release](https://github.com/juw12/sunting/releases/latest), unzip it, open the `Sunting` folder and double-click `Sunting.exe` (see [As an app with its own window](#as-an-app-with-its-own-window) for what it asks the first time).
 
+Mac, with no Python on the computer: download `Sunting-macOS-AppleSilicon.dmg` (M1 and later) or `Sunting-macOS-Intel.dmg` from the [latest release](https://github.com/juw12/sunting/releases/latest), open it and drag Sunting to Applications. It needs macOS 15 or newer and is not signed with an Apple certificate, so macOS has to be told once to open it (same section).
+
 Windows, with Python: double-click `Sunting.bat` (or the desktop shortcut). Any system:
 
 ```
@@ -200,7 +202,7 @@ Packed as a program that needs no Python on the computer that runs it:
 
 ```
 pip install pyinstaller pywebview
-python scripts/build_app.py --ffmpeg <folder with ffmpeg and ffprobe> --dmg    # Sunting.app on a Mac
+python scripts/build_app.py --ffmpeg <folder with ffmpeg and ffprobe> --dmg    # Sunting.app and its disk image on a Mac
 python scripts/build_app.py --zip                                             # Sunting\Sunting.exe and the release zip on Windows
 ```
 
@@ -212,13 +214,13 @@ State on 2026-12-09 (0.8.2):
 - If the window stays empty (seen once on an office PC, cause not known), the program tells it to load the editor again after 25 s and opens the editor in the browser after 25 s more; the window's title then says so, and closing the window still stops the editor. Since 0.8.2.
 - The window is still the same local editor: the footage stays on the computer, and Remotion and HyperFrames still need Node.js installed.
 
-## Five versions
+## Six versions
 
 | Version | How to get it | State |
 | --- | --- | --- |
 | Windows program | `Sunting-Windows-App.zip` from the [latest release](https://github.com/juw12/sunting/releases/latest), unzip, open the `Sunting` folder, double-click `Sunting.exe` | The full editor in its own window, with Python inside. Built by the release and started there before it is published (14 checks on GitHub's Windows machine). Not signed, needs Edge WebView2, downloads ffmpeg on its first start. The released 0.8.0 could not make that download on one office PC behind a proxy; 0.8.1 can (the released zip there: ffmpeg, sample clips, speech and a video, but in one of five starts the window stayed empty). Since 0.8.2 an empty window is loaded again and then opened in the browser. The released 0.8.2 passed all 14 checks on that PC. Not yet clicked through by a person, and not tried on a computer with no Python at all. Since 0.8.0. |
 | Windows, with Python | `Sunting-Windows.zip` from the latest release, open `Sunting.bat` | The full editor in the browser. Built and tested here (Windows 11, Python 3.13, ffmpeg 8.0, Edge); tests also run on GitHub's Windows machines. Needs Python 3.10 or newer. |
-| Mac | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (42 checks each). Those machines are Apple-silicon Macs with Python 3.12. The first version (0.1.0) was also run once on an Intel MacBook Pro with Python 3.14: there `pip install` could not install the speech part, because onnxruntime had no build for that pair. Since 0.6.0 speech recognition works without onnxruntime (the whole clip is transcribed instead of only the parts with a voice); that came from that Mac and has not been run on GitHub's machines, which have onnxruntime. Not yet used by a person on another Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
+| Mac, with Python | `Sunting-macOS.zip` from the latest release, open `Sunting.command` | The full editor in the browser. The tests run on GitHub's macOS machines for every change, and the download itself is unzipped and walked through there in Chromium and in Safari's engine (42 checks each). Those machines are Apple-silicon Macs with Python 3.12. The first version (0.1.0) was also run once on an Intel MacBook Pro with Python 3.14: there `pip install` could not install the speech part, because onnxruntime had no build for that pair. Since 0.6.0 speech recognition works without onnxruntime (the whole clip is transcribed instead of only the parts with a voice); that came from that Mac and has not been run on GitHub's machines, which have onnxruntime. Not yet used by a person on another Mac. Needs Python 3.10 or newer and `brew install ffmpeg-full` (Homebrew's plain `ffmpeg` has no libass, which the titles need; `doctor` says so). |
 | iPhone | Open <https://juw12.github.io/sunting/> in Safari, Share, **Add to Home Screen** | The phone review page as a home-screen app. Checked in Safari's engine with an iPhone profile and opened in Safari in the iOS Simulator; not yet on a physical iPhone. |
 | Android | `Sunting-android.apk` from the latest release (Android 8 or newer): open the file and allow installing it. Or open the page in Chrome, menu, **Install app** | The same review page wrapped as an app. Built and signed in CI. The released APK is installed and used in an Android 14 emulator (10 checks); not on Google Play and not yet on a physical phone. |
 

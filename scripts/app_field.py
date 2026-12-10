@@ -67,6 +67,31 @@ def start(exe: Path, words: list[str], environment: dict, wait: float) -> tuple[
     return code, round(time.time() - began, 1)
 
 
+def start_window(exe: Path, environment: dict, wait: float, report: Path, log: Path) -> tuple[int | None, float, dict]:
+    """Start the program by itself and say where the time went: seconds until its log first grew (the program's
+    own code runs), until it wrote what its window shows (the page is loaded; it closes the window right after),
+    and until the program was gone."""
+    began, marks = time.time(), {}
+    size = log.stat().st_size if log.exists() else 0
+    running = subprocess.Popen([str(exe)], env={**environment, "SUNTING_WINDOW_TEST": str(report)}, cwd=str(exe.parent))
+    while running.poll() is None and time.time() - began < wait:
+        if "speaks" not in marks and log.exists() and log.stat().st_size > size:
+            marks["speaks"] = round(time.time() - began, 1)
+        if "page" not in marks and report.exists():
+            marks["page"] = round(time.time() - began, 1)
+        time.sleep(0.1)
+    if running.poll() is None:
+        running.kill()
+        running.wait()
+        return None, round(time.time() - began, 1), marks
+    return running.returncode, round(time.time() - began, 1), marks
+
+
+def where(marks: dict, took: float) -> str:
+    return (f"its own code ran after {marks.get('speaks', '?')} s, the page was loaded after {marks.get('page', '?')} s, "
+            f"it was gone after {took} s")
+
+
 class Log:
     """The program's own log file: a packed app has no terminal, so this is where it speaks."""
 
@@ -116,22 +141,24 @@ def main() -> int:
 
     environment, log = plain_environment(home), Log(home)
     report = out / "window.json"
-    code, took = start(exe, [], {**environment, "SUNTING_WINDOW_TEST": str(report)}, 900)
+    code, took, marks = start_window(exe, environment, 900, report, log.path)
     seen = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
-    result.update(window=seen, window_seconds=took, window_log=log.new()[-1500:])
+    result.update(window=seen, window_seconds=took, window_marks=marks, window_log=log.new()[-1500:])
     how = {"window": "", "reloaded": "; it had to be told to load the page a second time",
            "browser": "; THE WINDOW STAYED EMPTY and the editor was opened in the browser instead"}.get(seen.get("window", ""), f"; window state '{seen.get('window')}'")
     note("started by itself it opens its window, and the window loads the editor",
          seen.get("started") is True and any(call.startswith("/api/state") for call in seen.get("page_calls", []))
          and seen.get("window") in ("window", "reloaded"),
          f"{took} s; the window is {seen.get('browser', 'not seen')}{how}")
-    if sys.platform == "darwin":  # macOS looks through an app the first time it is opened: a second start shows what that cost
-        again = out / "window-again.json"
-        _, took_again = start(exe, [], {**environment, "SUNTING_WINDOW_TEST": str(again)}, 900)
-        seen_again = json.loads(again.read_text(encoding="utf-8")) if again.exists() else {}
-        result.update(window_seconds_again=took_again, window_again=seen_again.get("window", ""))
-        log.new()
-        print(f"     a second start: {took_again} s (the first: {took} s), window state '{seen_again.get('window')}'", flush=True)
+    print(f"     the first start: {where(marks, took)}", flush=True)
+    if sys.platform == "darwin":  # a second and a third start, to tell what only a first start costs from what every start costs
+        for number in (2, 3):
+            again = out / f"window-{number}.json"
+            _, took_again, marks_again = start_window(exe, environment, 900, again, log.path)
+            seen_again = json.loads(again.read_text(encoding="utf-8")) if again.exists() else {}
+            result[f"window_start_{number}"] = {"seconds": took_again, "marks": marks_again, "window": seen_again.get("window", "")}
+            log.new()
+            print(f"     start {number}: {where(marks_again, took_again)}, window state '{seen_again.get('window')}'", flush=True)
     note("it is the packed program, in the version of the source", seen.get("packed") is True and seen.get("version") == version(),
          f"packed {seen.get('packed')}, version {seen.get('version')} (source {version()})")
     fetched = sorted(path.name for path in (home / "bin").glob("ff*")) if (home / "bin").exists() else []
