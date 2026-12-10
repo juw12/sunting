@@ -156,8 +156,33 @@ def test_the_start_page_gets_an_answer_while_ffmpeg_cannot_be_started(monkeypatc
     told = server.state()["doctor"]
     assert told["ffmpeg"] and told["titles"] is False and told["ready"] is False
     assert server.PAGE_TOLD["ready"] is False
+    # the page is told that ffmpeg is there and has not answered, so it asks again instead of staying off
+    assert told["settling"] is True and server.PAGE_TOLD["settling"] is True
     monkeypatch.setattr(core, "run", works)  # a moment later it can be started: the no was not kept
     assert doctor.check()["titles"] is True and doctor.check()["ready"] is True
+    assert server.state()["doctor"]["settling"] is False and server.PAGE_TOLD == {"ready": True, "fetch": "", "settling": False}
+
+
+def test_an_ffmpeg_that_did_not_answer_is_not_called_missing_or_without_titles(monkeypatch, tmp_path):
+    """Twice on a first start (0.10.0 and 0.11.0, GitHub's Windows machine) the page was last told "not ready,
+    nothing being fetched" and stayed there. `settling` tells the three cases apart for the page."""
+    refused = type("Refused", (), {"returncode": 1, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(core, "_TITLES", {})
+    monkeypatch.setattr(core, "run", lambda *_, **__: refused)  # it starts and ends with an error
+    assert doctor.check()["settling"] is True and doctor.check()["ready"] is False
+
+    no_ass = type("Answered", (), {"returncode": 0, "stdout": " T.. scale  V->V  Scale the input video size.\n", "stderr": ""})()
+    monkeypatch.setattr(core, "run", lambda *_, **__: no_ass)  # it answers, and has no libass: that is an answer
+    status = doctor.check()
+    assert status["settling"] is False and status["titles"] is False and status["ready"] is False
+
+    monkeypatch.setattr(core, "data_root", lambda: tmp_path)  # no ffmpeg anywhere: missing, not settling
+    monkeypatch.setattr(core, "PACKED_TOOLS", "")
+    monkeypatch.setattr(core, "MAC_FFMPEG", ())
+    monkeypatch.setattr(core.shutil, "which", lambda name: None)
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
+    status = doctor.check()
+    assert status["ffmpeg"] == "" and status["settling"] is False and status["ready"] is False
 
 
 def test_the_start_page_is_told_what_happens_to_ffmpeg(monkeypatch):

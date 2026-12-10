@@ -68,7 +68,7 @@ def project_view(project: dict) -> dict:
 
 def state() -> dict:
     tools = doctor.check()
-    PAGE_TOLD.update(ready=bool(tools.get("ready")), fetch=tools.get("fetch", ""))
+    PAGE_TOLD.update(ready=bool(tools.get("ready")), fetch=tools.get("fetch", ""), settling=bool(tools.get("settling")))
     return {
         "version": __version__, "changelog": changelog(), "doctor": tools, "projects": core.list_projects(),
         "styles": [dict(item, refs=len(style.reference_stills(item["id"]))) for item in style.all_styles()],
@@ -143,7 +143,7 @@ def clean_edl(project: dict, data: dict) -> dict:
 
 
 PAGE_CALLS: list[tuple[str, str]] = []  # the last calls the page made with the right token
-PAGE_TOLD: dict = {}  # what the page was last told about the tools: {'ready': bool, 'fetch': str}
+PAGE_TOLD: dict = {}  # what the page was last told about the tools: {'ready': bool, 'fetch': str, 'settling': bool}
 PICKER = None  # the app window sets this to its own 'choose' window (sunting.desktop)
 
 

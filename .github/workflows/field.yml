@@ -82,6 +82,7 @@ jobs:
           python -m playwright install ${{ matrix.browser }}
           (cd user/Sunting && python -m sunting serve --port 8791 --no-browser > "$GITHUB_WORKSPACE/server.log" 2>&1 &)
           python tests/ui_flow.py http://127.0.0.1:8791/
+          python tests/first_start_flow.py
       - name: Server log
         if: always()
         run: tail -n 40 server.log || true

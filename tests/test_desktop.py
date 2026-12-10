@@ -113,7 +113,7 @@ def test_on_a_first_start_the_window_fetches_ffmpeg_and_the_page_follows(home, m
     assert during == ["fetching"]
     seen = core.read_json(report)
     assert seen["first_start"] == "fetched" and seen["ffmpeg"] is True
-    assert seen["page_told"] == {"ready": True, "fetch": ""}  # the page asked again and knows ffmpeg is here
+    assert seen["page_told"] == {"ready": True, "fetch": "", "settling": False}  # the page asked again and knows ffmpeg is here
     assert desktop.doctor.FETCH["state"] == ""
 
 
@@ -127,6 +127,20 @@ def test_the_window_report_waits_for_the_answer_to_the_pages_first_question(home
     window = FakeWindow()
     seen = desktop.window_report(window, str(tmp_path / "window.json"), first="fetched")
     assert seen["started"] is True and seen["page_told"] == {"ready": True, "fetch": ""}
+    assert window.closed
+
+
+def test_the_window_report_waits_while_the_page_is_told_that_ffmpeg_has_not_answered(home, monkeypatch, tmp_path):
+    """Seen on GitHub's Windows machine (runs 48465664601 and 48496346729): after the fetch the page was told
+    "not ready, nothing being fetched", and the report wrote that down as the end. Since 0.11.1 the page is
+    told that ffmpeg has not answered yet and asks again, and the report waits for what it is told next."""
+    monkeypatch.setattr(desktop.doctor, "check", lambda: {"ready": True, "ffmpeg": "ffmpeg"})
+    monkeypatch.setattr(server, "PAGE_CALLS", [("/api/state", "test window")])
+    monkeypatch.setattr(server, "PAGE_TOLD", {"ready": False, "fetch": "", "settling": True})
+    threading.Timer(1.2, lambda: server.PAGE_TOLD.update(ready=True, fetch="", settling=False)).start()
+    window = FakeWindow()
+    seen = desktop.window_report(window, str(tmp_path / "window.json"), first="fetched")
+    assert seen["page_told"] == {"ready": True, "fetch": "", "settling": False}
     assert window.closed
 
 

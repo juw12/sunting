@@ -1,7 +1,8 @@
 """The start page on a computer with no ffmpeg, in a real browser: it says what is happening and follows it.
 
 Run by hand (python tests/first_start_flow.py); it needs Playwright and a browser. The server is the real one,
-only its answer to "is ffmpeg here" is set by this script: being fetched -> here, and being fetched -> failed.
+only its answer to "is ffmpeg here" is set by this script: being fetched -> here, being fetched -> failed,
+and being fetched -> here but not answering yet -> here (the fault of two first starts on GitHub's Windows).
 It starts in an empty data folder, so nothing of yours is touched.
 """
 import os
@@ -18,15 +19,17 @@ os.environ.setdefault("SUNTING_HOME", tempfile.mkdtemp(prefix="sunting-first-sta
 from sunting import doctor, server  # noqa: E402
 
 real_check = doctor.check
-NOW = {"ready": False, "fetch": "fetching", "fetch_note": ""}
+NOW = {"ready": False, "fetch": "fetching", "fetch_note": "", "settling": False}
 
 
 def check():
     status = real_check()
     if NOW["ready"]:
-        status.update(ffmpeg="ffmpeg", ffprobe="ffprobe", titles=True, ready=True)
+        status.update(ffmpeg="ffmpeg", ffprobe="ffprobe", titles=True, ready=True, settling=False)
+    elif NOW["settling"]:  # the files are there, ffmpeg has not answered yet
+        status.update(ffmpeg="ffmpeg", ffprobe="ffprobe", titles=False, ready=False, settling=True)
     else:
-        status.update(ffmpeg="", ffprobe="", titles=False, ready=False)
+        status.update(ffmpeg="", ffprobe="", titles=False, ready=False, settling=False)
     status.update(fetch=NOW["fetch"], fetch_note=NOW["fetch_note"])
     return status
 
@@ -92,6 +95,35 @@ with sync_playwright() as play:
     note("no command to type is shown after a failed fetch", "python" not in said, said)
     note("both buttons stay off", buttons_off(page) == [True, True], buttons_off(page))
     page.screenshot(path=str(out / "first-start-failed.png"))
+
+    # 3. ffmpeg is fetched and does not answer the first time it is asked: the page says it is being checked,
+    # keeps asking by itself and switches on when ffmpeg answers. Before 0.11.1 it asked once and stayed off.
+    NOW.update(ready=False, fetch="fetching", fetch_note="", settling=False)
+    page.goto(address)
+    page.wait_for_selector("#tools-note")
+    NOW.update(fetch="", settling=True)
+    for _ in range(30):
+        said = page.locator("#tools-note").inner_text()
+        if "Checking ffmpeg" in said:
+            break
+        page.wait_for_timeout(500)
+    note("a new ffmpeg that has not answered is said to be checked, not to be missing", said.startswith("Checking ffmpeg") and "libass" not in said and "missing" not in said, said)
+    note("both buttons wait for it", buttons_off(page) == [True, True], buttons_off(page))
+    page.screenshot(path=str(out / "first-start-checking.png"))
+    page.wait_for_timeout(5000)  # more than two of the page's questions: it is still asking, nothing else has changed
+    note("it is still being checked a few questions later", "Checking ffmpeg" in page.locator("#tools-note").inner_text())
+    NOW.update(ready=True, settling=False)
+    page.wait_for_selector("#tools-note", state="detached", timeout=15000)
+    note("when ffmpeg answers, both buttons switch on by themselves", buttons_off(page) == [False, False], buttons_off(page))
+
+    # 4. the same on a page that is opened after the fetch has ended (its first answer is already "not answering").
+    NOW.update(ready=False, fetch="", settling=True)
+    page.goto(address)
+    page.wait_for_selector("#tools-note")
+    note("a page opened just after the fetch says the same", "Checking ffmpeg" in page.locator("#tools-note").inner_text(), page.locator("#tools-note").inner_text())
+    NOW.update(ready=True, settling=False)
+    page.wait_for_selector("#tools-note", state="detached", timeout=15000)
+    note("and switches on by itself as well", buttons_off(page) == [False, False], buttons_off(page))
     note("no page errors", not problems, problems)
     browser.close()
 

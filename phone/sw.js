@@ -1,5 +1,5 @@
 // Keeps the review page working with no signal. Review files never go through here: they stay on the phone.
-const CACHE = "sunting-phone-0.11.0";
+const CACHE = "sunting-phone-0.11.1";
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "sample.json"];
 
 self.addEventListener("install", (event) => {
