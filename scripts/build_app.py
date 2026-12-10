@@ -89,8 +89,13 @@ def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
             for paper in papers:
                 (folder / name).mkdir(exist_ok=True)
                 shutil.copyfile(paper, folder / name / paper.name)
-            inside["libraries"].append({"name": name, "version": entry["versions"]["stable"], "licence": entry.get("license") or "",
+            # The version is the one that is installed (the folder Homebrew keeps it in), which is what went into the app.
+            # The source link is Homebrew's for its current recipe; when that is another version, the sheet says so.
+            stable = entry["versions"]["stable"]
+            version = keg.name if keg.is_dir() and keg.parent.name == name else stable
+            inside["libraries"].append({"name": name, "version": version, "licence": entry.get("license") or "",
                                         "homepage": entry.get("homepage") or "", "source": entry["urls"]["stable"]["url"],
+                                        "source_is_for": "" if version.split("_")[0] == stable else stable,
                                         "licence_files": [paper.name for paper in papers]})
         inside["libraries"].sort(key=lambda lib: lib["name"] != formula)  # ffmpeg itself first, the rest as Homebrew names them
         # Homebrew builds its packages for the macOS it runs on, so the libraries inside need that macOS or a newer one.
@@ -106,7 +111,9 @@ def ffmpeg_papers(app: Path, ffmpeg: Path) -> dict:
         lines += [f"Built on {inside['built_on']} from Homebrew's packages, so it needs macOS {inside['needs_macos']} or newer.",
                   "The recipe each package was built with is in https://github.com/Homebrew/homebrew-core (Formula/).", "",
                   "Where the source of each one is (name, version, licence, source):", ""]
-        lines += [f"{lib['name']}  {lib['version']}  {lib['licence'] or 'see its licence files'}  {lib['source']}" for lib in inside["libraries"]]
+        lines += [f"{lib['name']}  {lib['version']}  {lib['licence'] or 'see its licence files'}  {lib['source']}"
+                  + (f"  (this link is for {lib['source_is_for']}; the history of its recipe has the one for {lib['version']})" if lib["source_is_for"] else "")
+                  for lib in inside["libraries"]]
         lines += ["", "If one of these links no longer works, write to https://github.com/juw12/sunting/issues."]
     (folder / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return inside

@@ -138,12 +138,17 @@ def main() -> int:
         with_files = [lib["name"] for lib in libraries if lib.get("licence_files") and all((papers / lib["name"] / name).is_file() for name in lib["licence_files"])]
         result["ffmpeg_inside"] = {key: sheet.get(key, "") for key in ("ffmpeg", "built_on", "needs_macos")} | {
             "libraries": len(libraries), "with_licence_files": len(with_files),
-            "without_licence_files": sorted(lib["name"] for lib in libraries if lib["name"] not in with_files)}
+            "without_licence_files": sorted(lib["name"] for lib in libraries if lib["name"] not in with_files),
+            "source_for_another_version": sorted(lib["name"] for lib in libraries if lib.get("source_is_for"))}
+        other = result["ffmpeg_inside"]["source_for_another_version"]
         note("the ffmpeg packed inside brings its licence, its build settings and where its source is",
              "General Public License" in sheet.get("licence", "") and "--enable" in sheet.get("settings", "")
              and (papers / "README.txt").is_file() and all(lib.get("source") for lib in libraries)
-             and (not libraries or libraries[0]["name"] in with_files),
-             f"{sheet.get('ffmpeg', 'no sheet')}; {len(libraries)} libraries named with their source, licence files for {len(with_files)}; "
+             and (not libraries or (libraries[0]["name"] in with_files and not libraries[0].get("source_is_for")
+                                    and libraries[0]["version"].split("_")[0] in sheet.get("ffmpeg", ""))),
+             f"{sheet.get('ffmpeg', 'no sheet')}; {len(libraries)} libraries named with their source, licence files for {len(with_files)}"
+             f"{' (none for ' + ', '.join(result['ffmpeg_inside']['without_licence_files']) + ')' if len(with_files) < len(libraries) else ''}; "
+             f"{'source link for another version than the one inside: ' + ', '.join(other) + '; ' if other else ''}"
              f"needs macOS {sheet.get('needs_macos') or 'not said'}")
     first, told = seen.get("first_start", ""), seen.get("page_told", {})
     note("on a first start the start page is not left saying that ffmpeg is missing",

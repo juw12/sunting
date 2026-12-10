@@ -366,7 +366,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, macos-15-intel]  # macos-latest is an Apple-silicon Mac
+        os: [windows-latest, macos-15, macos-15-intel]  # macos-15 is an Apple-silicon Mac; both Macs run macOS 15, so both disk images open on macOS 15 and newer
     defaults:
       run:
         shell: bash
