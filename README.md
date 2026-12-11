@@ -1,6 +1,6 @@
 # Sunting
 
-A local AI video editor for Sony a6400 and iPhone 15 Pro footage. You give it a folder of camera or phone clips; it reads them, picks the good parts, cuts a short founder-diary style video with titles and captions, and shows every cut on a review board so you can fix it before the final render. Nothing is uploaded and no API key is needed.
+An AI video editor app for Sony a6400 and iPhone 15 Pro footage. You give it a folder of camera or phone clips; it reads them, picks the good parts, cuts a short founder-diary style video with titles and captions, and shows every cut on a review board so you can fix it before the final render. It installs like any other program and runs on your own computer: nothing is uploaded and no API key is needed.
 
 "Sunting" is Indonesian for "to edit".
 
