@@ -30,7 +30,7 @@ def edit(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sunting", description=f"Sunting {__version__}: local AI video editor")
+    parser = argparse.ArgumentParser(prog="sunting", description=f"Sunting {__version__}: AI video editor")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="open the app in the browser (default)")
     serve.add_argument("--port", type=int, default=8787)

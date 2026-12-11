@@ -1,3 +1,3 @@
-"""Sunting: a local AI video editor for camera footage."""
+"""Sunting: an AI video editor app for camera footage."""
 
 __version__ = "0.12.0"
