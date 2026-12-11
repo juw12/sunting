@@ -1,7 +1,7 @@
 name: release
 
 # Every download is built here from the release tag: Windows zip, macOS zip, Android app,
-# the Windows program with Python inside and the Mac program with Python and ffmpeg inside, one for each
+# the Windows program with Python inside (as an installer and as a zip) and the Mac program with Python and ffmpeg inside, one for each
 # kind of Mac (each program is started and checked before it is published).
 on:
   push:
@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: error
 
   app:
-    name: Windows program (Python inside), built and started
+    name: Windows program (Python inside), built, installed and started
     runs-on: windows-latest
     timeout-minutes: 75
     defaults:
@@ -106,17 +106,29 @@ jobs:
           python-version: "3.12"
       - name: What the program is packed from
         run: python -m pip install -r requirements.txt pyinstaller pywebview
-      - name: Pack it, zip it, unzip it like a user
+      - name: Pack it, make Sunting-Setup.exe from it, zip it
         run: |
           python scripts/build_app.py --out packed --zip
-          python -c "import zipfile; zipfile.ZipFile('packed/Sunting-Windows-App.zip').extractall('user')"
-      - name: Start it as a user would, with no Python on its PATH (the release waits for this)
+          # Inno Setup is on GitHub's Windows machines; if one day it is not, it is fetched.
+          python scripts/setup_windows.py where || choco install innosetup --no-progress -y
+          python scripts/setup_windows.py build packed/Sunting --out packed
+          ls -l packed/Sunting-Setup.exe packed/Sunting-Windows-App.zip
+      - name: Install it like a user (Setup, without the clicks), and compare it with the zip
+        run: |
+          python -c "import zipfile; zipfile.ZipFile('packed/Sunting-Windows-App.zip').extractall('unzipped')"
+          python scripts/setup_windows.py check packed/Sunting-Setup.exe --into user --same-as unzipped/Sunting
+      - name: Start the installed program as a user would, with no Python on its PATH (the release waits for this)
         run: python scripts/app_field.py user --home "$RUNNER_TEMP/sunting-app-home" --out field-out
+      - name: Take it off again as a user would; the data folder stays
+        run: python scripts/setup_windows.py remove user/Sunting --home "$RUNNER_TEMP/sunting-app-home"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app
-          path: packed/Sunting-Windows-App.zip
+          path: |
+            packed/Sunting-Setup.exe
+            packed/Sunting-Windows-App.zip
           if-no-files-found: error
+          compression-level: 0
 
   mac:
     name: Mac program (ffmpeg inside) for ${{ matrix.kind }} Macs, built and started
@@ -210,7 +222,7 @@ jobs:
       - name: Checksums and release notes
         run: |
           cd out
-          sha256sum Sunting-Windows-App.zip Sunting-Windows.zip Sunting-macOS.zip Sunting-android.apk > SHA256SUMS.txt
+          sha256sum Sunting-Setup.exe Sunting-Windows-App.zip Sunting-Windows.zip Sunting-macOS.zip Sunting-android.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cd ..
           python3 - <<'EOF'
@@ -218,8 +230,11 @@ jobs:
           tag = os.environ["TAG"].lstrip("v")
           entry = next(e for e in json.load(open("sunting/changelog.json", encoding="utf-8")) if e["version"] == tag)
           lines = [entry["title"] + ".", "", *("- " + item for item in entry["items"]), "",
-                   "Downloads: `Sunting-Windows-App.zip` is the editor as a Windows program with Python inside: unzip it, "
-                   "open the Sunting folder, double-click Sunting.exe. It is not signed, so Windows asks once (More info, Run anyway). "
+                   "Downloads: `Sunting-Setup.exe` installs the editor on Windows as a program of its own (Python is inside): "
+                   "run it, and Sunting is in the Start menu and on the desktop; no administrator rights are asked for, and "
+                   "Installed apps takes it off again (projects stay). `Sunting-Windows-App.zip` is the same program without "
+                   "an installer: unzip it, open the Sunting folder, double-click Sunting.exe. "
+                   "Neither is signed, so Windows asks once (More info, Run anyway). "
                    "It needs Edge WebView2 (part of Windows 11) and downloads ffmpeg (about 100 MB) on its first start. "
                    "The licence files of the packages packed into it are inside. "
                    "`Sunting-Windows.zip` and `Sunting-macOS.zip` need Python 3.10 or newer (the launcher installs the rest). "
@@ -235,7 +250,7 @@ jobs:
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Sunting ${TAG#v}" --notes-file notes.md --verify-tag
           fi
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/Sunting-Windows-App.zip out/Sunting-Windows.zip out/Sunting-macOS.zip out/Sunting-android.apk out/SHA256SUMS.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/Sunting-Setup.exe out/Sunting-Windows-App.zip out/Sunting-Windows.zip out/Sunting-macOS.zip out/Sunting-android.apk out/SHA256SUMS.txt
 
   publish-mac:
     name: Put the Mac programs on the release

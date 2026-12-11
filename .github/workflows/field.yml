@@ -381,11 +381,19 @@ jobs:
           cache: pip
       - name: What the program is packed from
         run: python -m pip install -r requirements.txt pyinstaller pywebview
-      - name: Pack it (Windows; the program fetches ffmpeg itself on its first start), zip it, unzip it like a user
+      - name: Pack it (Windows; the program fetches ffmpeg itself on its first start), make Sunting-Setup.exe, zip it
         if: runner.os == 'Windows'
         run: |
           python scripts/build_app.py --out packed --zip
-          python -c "import zipfile; zipfile.ZipFile('packed/Sunting-Windows-App.zip').extractall('user')"
+          # Inno Setup is on GitHub's Windows machines; if one day it is not, it is fetched.
+          python scripts/setup_windows.py where || choco install innosetup --no-progress -y
+          python scripts/setup_windows.py build packed/Sunting --out packed
+          ls -l packed/Sunting-Setup.exe packed/Sunting-Windows-App.zip
+      - name: Install it like a user (Windows; Setup without the clicks), and compare it with the zip
+        if: runner.os == 'Windows'
+        run: |
+          python -c "import zipfile; zipfile.ZipFile('packed/Sunting-Windows-App.zip').extractall('unzipped')"
+          python scripts/setup_windows.py check packed/Sunting-Setup.exe --into user --same-as unzipped/Sunting
       - name: Pack it (macOS, with ffmpeg inside), make the disk image, take the app out of it like a user
         if: runner.os == 'macOS'
         run: |
@@ -423,6 +431,9 @@ jobs:
           ls /opt /usr/local
       - name: Start it as a user would, with no Python on its PATH
         run: python scripts/app_field.py user --home "$RUNNER_TEMP/sunting-app-home" --out field-out
+      - name: Take it off again as a user would (Windows); the data folder stays
+        if: runner.os == 'Windows'
+        run: python scripts/setup_windows.py remove user/Sunting --home "$RUNNER_TEMP/sunting-app-home"
       - name: Put Homebrew back (macOS)
         if: always() && runner.os == 'macOS'
         run: |
@@ -435,7 +446,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: program-windows
-          path: packed/Sunting-Windows-App.zip
+          path: |
+            packed/Sunting-Setup.exe
+            packed/Sunting-Windows-App.zip
           retention-days: 1
           compression-level: 0
       - name: Keep the Mac program of this run for a day, to open it on a real Mac before a release
